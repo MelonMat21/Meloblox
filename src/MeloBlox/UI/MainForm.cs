@@ -46,6 +46,7 @@ public sealed class MainForm : Form
     readonly ContextMenuStrip favMenu = new();
     readonly ToolStripMenuItem removeFavItem = new("Remove favorite");
     bool launching;
+    int launchSeq;
 
     internal MainForm(Store store, AppData data, bool readOnly, SingletonLock singleton)
     {
@@ -299,12 +300,6 @@ public sealed class MainForm : Form
         if (SelectedAccount is not { } a) { UpdateStatus("Pick an account"); return; }
         var target = LinkParser.Parse(linkBox.Text);
         if (target == null) { UpdateStatus("Not a Roblox game or server link"); return; }
-        if (target.ShareCode != null)
-        {
-            try { target = await Api.ResolveShareAsync(target.ShareCode, Store.Unprotect(a.ProtectedCookie)); }
-            catch (NotSupportedException) { UpdateStatus("This kind of share link isn't supported. Open it in a browser and copy the game link."); return; }
-            catch (Exception ex) { UpdateStatus(ErrorNote(ex)); return; }
-        }
         await LaunchAsync(a, target);
     }
 
@@ -319,12 +314,24 @@ public sealed class MainForm : Form
     {
         if (launching) return;
         launching = true; UpdateEnabled();
+        var seq = ++launchSeq;
+        var released = false;
         string? note = null;
         try
         {
             if (!Lock.Owned) Lock.TryAcquire();
             string ticket;
-            try { ticket = await Api.GetAuthTicketAsync(Store.Unprotect(account.ProtectedCookie)); }
+            try
+            {
+                var cookie = Store.Unprotect(account.ProtectedCookie);
+                if (target.ShareCode != null) target = await Api.ResolveShareAsync(target.ShareCode, cookie);
+                ticket = await Api.GetAuthTicketAsync(cookie);
+            }
+            catch (NotSupportedException)
+            {
+                note = "This kind of share link isn't supported. Open it in a browser and copy the game link.";
+                return;
+            }
             catch (Exception ex) when (ex is SessionExpiredException or System.Security.Cryptography.CryptographicException or FormatException)
             {
                 var i = Data.Accounts.FindIndex(x => x.UserId == account.UserId);
@@ -336,7 +343,7 @@ public sealed class MainForm : Form
             var before = InstanceTracker.RobloxPids();
             var launchedAt = DateTime.Now;
             Launcher.Launch(uri);
-            launching = false; UpdateEnabled(); // don't block further launches while we wait for the window
+            launching = false; released = true; UpdateEnabled(); // don't block further launches while we wait for the window
             UpdateStatus("Waiting for Roblox window…");
             var pid = await InstanceTracker.WaitForNewPidAsync(before, TimeSpan.FromSeconds(20));
             DateTime? started = null;
@@ -358,7 +365,12 @@ public sealed class MainForm : Form
             else note = "Launched, but couldn't find its window";
         }
         catch (Exception ex) { note = ex is Win32Exception ? "Couldn't start Roblox." : ErrorNote(ex); }
-        finally { launching = false; UpdateEnabled(); UpdateStatus(note); }
+        finally
+        {
+            if (!released) launching = false;
+            UpdateEnabled();
+            if (seq == launchSeq) UpdateStatus(note); // a newer launch owns the status line
+        }
     }
 
     void SaveFavorite()
