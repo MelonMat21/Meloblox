@@ -1,0 +1,219 @@
+# MeloBlox
+
+Run several Roblox accounts at the same time, each in its own window, from one simple dashboard.
+
+- Add accounts through a built-in Roblox login window
+- Launch several accounts at once, into Roblox home, a game, a favorite or a specific server
+- See every running window with its game, CPU, memory and running time
+- Fix "wrong account after an error" with one click (**Rejoin**)
+- Optional **Low CPU** and **Anti-AFK**
+
+> MeloBlox is a fan-made tool and is not affiliated with or endorsed by Roblox Corporation.
+
+---
+
+## Contents
+
+- [Download and install](#download-and-install)
+- [Quick start](#quick-start)
+- [The main window](#the-main-window)
+- [Guide](#guide)
+- [Troubleshooting](#troubleshooting)
+- [Privacy and safety](#privacy-and-safety)
+- [Build from source](#build-from-source)
+
+---
+
+## Download and install
+
+**You need:** Windows 10 or 11 (64-bit) and Roblox installed ([roblox.com/download](https://www.roblox.com/download)). Open Roblox once so it finishes setting up.
+
+1. Go to **[Releases](https://github.com/MelonMat21/Meloblox/releases/latest)** and download **MeloBlox.zip**.
+2. Right-click the zip and choose **Extract All…**. Put the folder anywhere, for example `Documents\MeloBlox`. Don't run the app from inside the zip.
+3. Double-click **MeloBlox.exe**.
+
+Nothing else needs to be installed. MeloBlox brings everything it needs.
+
+**"Windows protected your PC"?** That appears because the app isn't code-signed. Click **More info → Run anyway**. You only need to do this the first time.
+
+---
+
+## Quick start
+
+1. **Close every Roblox window**, including any in the taskbar tray.
+2. Open **MeloBlox**. The bottom line should say **Multi-launch on**.
+3. Click **Add account** and sign in to a Roblox account. Repeat for each account.
+4. Select an account and click **Launch** (or double-click the account).
+5. Select the next account and launch it too. Each one opens in its own window.
+
+That's it. Read on for the details.
+
+---
+
+## The main window
+
+```
+┌ Game    [ paste a game link…        ] [Launch NotMeloBlox2] [Servers…] [Save as favorite] ┐
+│ Account [Add account] [Remove account] [Rejoin] [End Roblox] [My Roblox] ☐ Low CPU ☐ Anti-AFK │
+├──────────────────────────────────────────────────────────────────────────┬───────────────┤
+│ Account        Status        Game           CPU    Memory   Running time │ Favorites     │
+│ Running (2)                                                               │ Grow a Garden │
+│ Alt1           ● Running     Grow a Garden  9.9%   1033 MB  0:51:00       │ Fisch         │
+│ Alt2           ● Running     Roblox home   10.5%   1291 MB  0:12:00       │               │
+│ Not running (1)                                                           │               │
+│ Alt3           Not running                                                │               │
+├──────────────────────────────────────────────────────────────────────────┴───────────────┤
+│ Select an account, then Launch (or double-click it)  |  Multi-launch on                   │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+| Part | What it does |
+|---|---|
+| **Game row** | Choose where the selected account goes: paste a link, or leave it empty for Roblox home. |
+| **Account row** | Add, remove, rejoin or close accounts, plus your own Roblox and the extra options. |
+| **Account list** | Every account, grouped into Running and Not running. |
+| **Favorites** | Games you saved. Double-click one to launch the selected account in it. |
+| **Bottom line** | What MeloBlox is doing, any error, and whether multi-launch is on. |
+
+**Status colors**
+
+| Status | Meaning |
+|---|---|
+| ● **Running** (green) | The account's Roblox window is open. |
+| … **Starting** (amber) | Waiting its turn in the launch queue, or opening. |
+| ⚠ **Sign in again** (amber) | The saved login expired. Click **Add account** and sign in to it again. |
+| **Not running** (grey) | No window open for this account. |
+
+Hover over any button to see what it does.
+
+---
+
+## Guide
+
+### Adding an account
+
+1. Click **Add account**. A Roblox login window opens.
+2. Sign in the way you normally do: password, email code, passkey, Google or Apple.
+3. The window closes by itself once Roblox accepts the login, and the account appears in the list.
+
+To refresh an expired login, do the same thing with the same account. It replaces the old login.
+
+### Launching
+
+Select an account, then:
+
+| You want to… | Do this |
+|---|---|
+| Open Roblox and pick a game yourself | Leave the link box empty and click **Launch**. |
+| Join a specific game | Paste the game's link (from roblox.com) and click **Launch**. |
+| Join a private server | Paste the private server link and click **Launch**. |
+| Join a game you saved | Double-click it in **Favorites**. |
+| Bring a running window to the front | Double-click the account. |
+
+**Launch queue:** launches are spaced **20 seconds apart** so Roblox doesn't ask you to prove you're human. You can click several accounts quickly. Each waits its turn, and the bottom line shows the countdown.
+
+**One window per account:** the same account can't run in two windows, because games kick you for that ("save was updated from another server"). MeloBlox stops you from doing it by accident.
+
+### Choosing a server
+
+1. Paste a game link.
+2. Click **Servers…** to see that game's public servers, with player counts and ping.
+3. Select an account in the main window, then double-click a server (or click **Join**).
+
+### Favorites
+
+1. Paste a game link and click **Save as favorite**, then give it a name.
+2. Double-click a favorite to launch the selected account into that game.
+3. Right-click a favorite to remove it.
+
+### Rejoin (wrong account after an error)
+
+Roblox keeps **one saved login per PC**, shared by every Roblox window. When a window hits a join error (such as *Error 529*) and you press Roblox's **Retry**, it can switch to whichever account signed in last.
+
+**Don't press Retry.** Instead, select the account in MeloBlox and click **Rejoin**. It closes only that account's window and opens it again with that account's own login, in the same game.
+
+### End Roblox
+
+Select an account and click **End Roblox** to close its window. MeloBlox only closes windows it opened itself. It never touches your other Roblox windows.
+
+### My Roblox (your own account alongside)
+
+**My Roblox** opens Roblox with the login saved on this PC (your main account), as a separate window next to the MeloBlox accounts.
+
+Tip: always start **MeloBlox first**, then open your own Roblox. If Roblox is opened first, only one window can run at a time.
+
+### Low CPU
+
+Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited to 2 CPU cores each. That's handy when several windows are idle. Untick it to put them back to normal.
+
+### Anti-AFK
+
+Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each of its windows, so games don't kick you for being idle.
+
+- It waits while you're typing or moving the mouse, so it never interrupts you.
+- It only touches windows MeloBlox opened.
+- Use it sparingly. Long, constant idling across many accounts is the kind of pattern Roblox may flag.
+
+---
+
+## Troubleshooting
+
+**Only one Roblox window opens / "Close Roblox to enable multi-launch"**
+Roblox was already running when MeloBlox started. Close **all** Roblox windows (check the taskbar tray and Task Manager for *RobloxPlayerBeta*), then restart MeloBlox.
+
+**"Roblox isn't installed on this PC"**
+Install Roblox from [roblox.com/download](https://www.roblox.com/download), open it once, then try again.
+
+**The login window says WebView2 is missing**
+Click **Yes** to open Microsoft's download page, install the *WebView2 Runtime*, then click **Add account** again. Most Windows 10/11 PCs already have it.
+
+**"Roblox wants this account to confirm it's human"**
+Roblox wants a human check for that account. Click **Add account**, sign in to that account again, and finish the check in the login window. MeloBlox will never solve these checks for you.
+
+**"Roblox refused the launch (error 403: User is moderated)"**
+Roblox has put a moderation action (warning or ban) on that account. Sign in at roblox.com in a browser to see the notice and what to do. MeloBlox can't launch it until Roblox lifts it.
+
+**"Roblox is rate-limiting"**
+Too many requests in a short time. Wait a minute and try again.
+
+**An account switched to a different account after an error**
+See [Rejoin](#rejoin-wrong-account-after-an-error).
+
+**An account shows "Not running" but its window is open**
+MeloBlox doesn't remember windows after it's closed and reopened. Close that Roblox window yourself, then launch the account from MeloBlox again.
+
+**"MeloBlox is already open"**
+It's already running. Check the taskbar.
+
+---
+
+## Privacy and safety
+
+- **Your logins stay on your PC.** They are encrypted with Windows' own protection (DPAPI) and can only be read by your Windows user on this PC. Copying the data file to another PC won't work. Add the accounts again there.
+- **MeloBlox talks only to Roblox.** No analytics, no servers of its own.
+- **Never share your login or `.ROBLOSECURITY` cookie** with anyone, including someone claiming to "fix" MeloBlox.
+- **Use at your own risk.** Running several of your own accounts is a common use, but Roblox decides what is allowed on its platform. Follow the [Roblox Terms of Use](https://en.help.roblox.com/hc/articles/115004647846). MeloBlox has no cheats, bots or ban-evasion features and won't get around Roblox's checks.
+
+---
+
+## Build from source
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download) on Windows.
+
+```powershell
+git clone https://github.com/MelonMat21/Meloblox.git
+cd Meloblox
+dotnet test                                   # run the tests
+dotnet run --project src/MeloBlox             # run MeloBlox
+powershell -File packaging\publish.ps1        # build dist\MeloBlox.zip (self-contained exe + how-to)
+```
+
+**Project layout**
+
+| Folder | Contents |
+|---|---|
+| `src/MeloBlox/Core` | Roblox API calls, launching, multi-launch lock, encrypted storage, CPU and Anti-AFK helpers |
+| `src/MeloBlox/UI` | The main window, login window and server list |
+| `tests/MeloBlox.Tests` | Unit tests (xUnit) |
+| `tools/LaunchCheck` | Small tool that checks whether multi-launch works on a PC |
+| `packaging` | Build script and the `README.txt` that ships in the zip |
