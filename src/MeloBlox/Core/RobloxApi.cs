@@ -7,6 +7,8 @@ namespace MeloBlox.Core;
 // Fixed messages on purpose: never include the cookie or response body.
 public class SessionExpiredException() : Exception("Roblox session expired");
 public class RateLimitedException() : Exception("Roblox rate limit hit");
+/// <summary>Roblox wants the account to pass its "confirm you're human" check first; MeloBlox never solves it.</summary>
+public class ChallengeRequiredException() : Exception("Roblox security check required");
 
 public class RobloxApi(HttpMessageHandler? handler = null)
 {
@@ -26,6 +28,7 @@ public class RobloxApi(HttpMessageHandler? handler = null)
     {
         if (resp.StatusCode == HttpStatusCode.Unauthorized) throw new SessionExpiredException();
         if (resp.StatusCode == (HttpStatusCode)429) throw new RateLimitedException();
+        if (resp.StatusCode == HttpStatusCode.Forbidden && resp.Headers.Contains("rblx-challenge-id")) throw new ChallengeRequiredException();
         resp.EnsureSuccessStatusCode();
     }
 

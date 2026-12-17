@@ -34,6 +34,21 @@ public class RobloxApiTests
     }
 
     [Fact]
+    public async Task GetAuthTicket_403WithChallenge_ThrowsChallengeRequired()
+    {
+        // Roblox asks for its "confirm you're human" check: 403 carrying rblx-challenge-* headers
+        var h = new FakeHandler(_ =>
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.Forbidden);
+            r.Headers.Add("rblx-challenge-id", "abc");
+            r.Headers.Add("rblx-challenge-type", "generic");
+            return r;
+        });
+        var ex = await Assert.ThrowsAsync<ChallengeRequiredException>(() => new RobloxApi(h).GetAuthTicketAsync("SECRETCOOKIE"));
+        Assert.DoesNotContain("SECRETCOOKIE", ex.Message);
+    }
+
+    [Fact]
     public async Task GetAuthTicket_401_ThrowsSessionExpired()
     {
         var h = new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
