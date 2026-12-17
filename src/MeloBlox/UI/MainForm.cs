@@ -10,6 +10,10 @@ public sealed class MainForm : Form
     static readonly Color Tint = ColorTranslator.FromHtml("#1B2A3F");
     static readonly Color Sel = ColorTranslator.FromHtml("#2D3F5A");
     static readonly Color Head = ColorTranslator.FromHtml("#2A2A2A");
+    static readonly Color Accent = ColorTranslator.FromHtml("#2D6CDF");
+    static readonly Color Muted = ColorTranslator.FromHtml("#9A9A9A");
+    static readonly Color Good = ColorTranslator.FromHtml("#4CC38A");
+    static readonly Color Warn = ColorTranslator.FromHtml("#E5A84B");
 
     internal AppData Data;
     internal Store Store;
@@ -23,13 +27,16 @@ public sealed class MainForm : Form
     readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 1000 };
     readonly ListViewGroup gRun = new("Running (0)"), gNot = new("Not running (0)");
 
-    readonly TextBox linkBox = new() { Width = 260, PlaceholderText = "Game link (optional)" };
+    readonly TextBox linkBox = new() { Width = 380, PlaceholderText = "Paste a game link, or leave empty for Roblox home" };
     readonly Button launchButton = new() { Text = "Launch", Enabled = false, AutoSize = true };
     readonly Button serversButton = new() { Text = "Servers…", AutoSize = true };
     readonly Button saveFavoriteButton = new() { Text = "Save as favorite", Enabled = false, AutoSize = true };
     readonly Button addButton = new() { Text = "Add account", AutoSize = true };
     readonly Button removeButton = new() { Text = "Remove account", AutoSize = true };
     readonly Button myRobloxButton = new() { Text = "My Roblox", AutoSize = true };
+    readonly Button rejoinButton = new() { Text = "Rejoin", AutoSize = true, Enabled = false };
+    readonly Button endButton = new() { Text = "End Roblox", AutoSize = true, Enabled = false };
+    readonly ToolTip tips = new() { AutoPopDelay = 15000 };
     readonly CheckBox lowCpuBox = new() { Text = "Low CPU", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
     readonly HashSet<int> lowCpuPids = new(); // windows we limited, so turning it off restores only those
     readonly CheckBox antiAfkBox = new() { Text = "Anti-AFK", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
@@ -60,10 +67,14 @@ public sealed class MainForm : Form
     {
         Store = store; Data = data; ReadOnly = readOnly; Lock = singleton;
         Text = "MeloBlox";
-        Size = new Size(1000, 560);
+        Size = new Size(1120, 640);
+        MinimumSize = new Size(900, 420);
+        Font = new Font("Segoe UI", 10f);
         BackColor = Bg; ForeColor = Color.White;
+        accountList.SmallImageList = new ImageList { ImageSize = new Size(1, 30) }; // taller rows
+        accountList.HandleCreated += (_, _) => SetWindowTheme(accountList.Handle, "DarkMode_ItemsView", null); // readable group headers and dark scrollbar
 
-        foreach (var (t, w) in new[] { ("Name", 190), ("Status", 90), ("Game", 150), ("CPU", 60), ("Memory", 80), ("Running time", 100) })
+        foreach (var (t, w) in new[] { ("Account", 230), ("Status", 120), ("Game", 170), ("CPU", 70), ("Memory", 95), ("Running time", 110) })
             accountList.Columns.Add(t, w);
         accountList.Columns.Add("", 0); // spacer: fills the header strip right of the last column
         foreach (var ev in new Action<EventHandler>[] { h => accountList.SizeChanged += h, h => accountList.ClientSizeChanged += h, h => accountList.HandleCreated += h })
@@ -75,8 +86,17 @@ public sealed class MainForm : Form
         favoritesList.BackColor = Bg; favoritesList.ForeColor = Color.White;
         statusLabel.BackColor = Head;
 
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6), BackColor = Bg };
-        bar.Controls.AddRange([linkBox, launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton, lowCpuBox, antiAfkBox]);
+        FlowLayoutPanel Row(string caption, params Control[] items)
+        {
+            var row = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 6, 8, 0), BackColor = Bg };
+            row.Controls.Add(new Label { Text = caption, AutoSize = false, Size = new Size(76, 32), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted });
+            row.Controls.AddRange(items);
+            return row;
+        }
+        var gameRow = Row("Game", linkBox, launchButton, serversButton, saveFavoriteButton);
+        var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, myRobloxButton, lowCpuBox, antiAfkBox);
+        accountRow.Padding = new Padding(8, 2, 8, 8);
+        linkBox.Margin = new Padding(3, 6, 3, 3);
         lowCpuBox.CheckedChanged += (_, _) => RefreshLive();
         antiAfkBox.CheckedChanged += (_, _) =>
         {
@@ -86,16 +106,34 @@ public sealed class MainForm : Form
         };
         afkTimer.Tick += (_, _) => NudgeAll();
         FormClosed += (_, _) => afkTimer.Dispose();
-        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton })
-        { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; }
+        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, myRobloxButton })
+        { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; b.Padding = new Padding(6, 2, 6, 2); b.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#444444"); }
+        launchButton.BackColor = Accent; launchButton.FlatAppearance.BorderColor = Accent; // the main action
+        tips.SetToolTip(linkBox, "Paste a Roblox game or server link. Leave it empty to open Roblox home, or the favorite you picked.");
+        tips.SetToolTip(launchButton, "Start the selected account. Double-clicking an account does the same, or brings its window to the front.");
+        tips.SetToolTip(serversButton, "Pick a specific server of the game in the link.");
+        tips.SetToolTip(saveFavoriteButton, "Save the game in the link to Favorites on the right.");
+        tips.SetToolTip(addButton, "Sign in to a Roblox account and add it to the list.");
+        tips.SetToolTip(removeButton, "Remove the selected account from MeloBlox. Its window keeps running.");
+        tips.SetToolTip(rejoinButton, "After a join error, use this instead of Roblox's Retry: restarts the window with this account's own login.");
+        tips.SetToolTip(endButton, "Close the selected account's Roblox window.");
+        tips.SetToolTip(myRobloxButton, "Open Roblox with your own login, separate from the accounts here.");
+        tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each.");
+        tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space in each window so games don't kick you for being idle. Waits while you're using the PC.");
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
         Controls.Add(accountList); // fill first so docked edges are laid out around it
         var favPanel = new Panel { Dock = DockStyle.Right, Width = 220, BackColor = Bg };
         favPanel.Controls.Add(favoritesList); // fill first, then the docked header
-        favPanel.Controls.Add(new Label { Text = "Favorites", Dock = DockStyle.Top, Height = 26, BackColor = Head, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) });
+        favPanel.Controls.Add(new Label
+        {
+            Text = "Paste a game link and click Save as favorite. Double-click a favorite to start the selected account in it.",
+            Dock = DockStyle.Bottom, Height = 64, ForeColor = Muted, Padding = new Padding(8, 4, 8, 4), Font = new Font("Segoe UI", 8.5f),
+        });
+        favPanel.Controls.Add(new Label { Text = "Favorites", Dock = DockStyle.Top, Height = 30, BackColor = Head, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) });
         Controls.Add(favPanel);
-        Controls.Add(bar);
+        Controls.Add(accountRow);
+        Controls.Add(gameRow); // added last = top-most
         Controls.Add(statusLabel);
 
         menu.Items.AddRange([launchItem, endItem, removeItem]);
@@ -129,6 +167,8 @@ public sealed class MainForm : Form
         addButton.Click += async (_, _) => await AddAccountAsync();
         myRobloxButton.Click += (_, _) => OpenMyRoblox();
         removeButton.Click += (_, _) => RemoveSelected();
+        rejoinButton.Click += async (_, _) => await RejoinSelectedAsync();
+        endButton.Click += (_, _) => EndSelected();
         removeItem.Click += (_, _) => RemoveSelected();
 
         endItem.Click += (_, _) => EndSelected();
@@ -147,7 +187,7 @@ public sealed class MainForm : Form
         UpdateEnabled();
         RefreshAccountRows();
         RefreshFavorites();
-        UpdateStatus();
+        UpdateStatus(Data.Accounts.Count == 0 ? "Start here: click Add account and sign in to a Roblox account" : "Select an account, then Launch (or double-click it)");
     }
 
     bool fitting;
@@ -168,7 +208,8 @@ public sealed class MainForm : Form
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.Left;
         if (e.ColumnIndex >= 3) flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Right;
         var r = Rectangle.Inflate(e.Bounds, -4, 0);
-        TextRenderer.DrawText(e.Graphics, e.SubItem!.Text, accountList.Font, r, Color.White, flags);
+        var fore = e.ColumnIndex != 1 ? Color.White : e.SubItem!.Text[0] switch { '●' => Good, '⚠' => Warn, '…' => Warn, _ => Muted };
+        TextRenderer.DrawText(e.Graphics, e.SubItem!.Text, accountList.Font, r, fore, flags);
     }
 
     Account? SelectedAccount => accountList.SelectedItems.Count > 0 ? (Account?)accountList.SelectedItems[0].Tag : null;
@@ -177,8 +218,12 @@ public sealed class MainForm : Form
     {
         addButton.Enabled = !ReadOnly;
         removeButton.Enabled = removeItem.Enabled = !ReadOnly && SelectedAccount != null;
-        endItem.Enabled = SelectedAccount is { } a && tracked.ContainsKey(a.UserId);
-        launchButton.Enabled = launchItem.Enabled = SelectedAccount != null;
+        var sel = SelectedAccount;
+        endItem.Enabled = endButton.Enabled = sel != null && tracked.ContainsKey(sel.UserId);
+        rejoinButton.Enabled = sel != null;
+        launchButton.Enabled = launchItem.Enabled = sel != null;
+        var label = sel == null ? "Launch" : $"Launch {sel.DisplayName}";
+        if (launchButton.Text != label) launchButton.Text = label;
         saveFavoriteButton.Enabled = !ReadOnly && LinkParser.Parse(linkBox.Text) is { PlaceId: > 0 };
     }
 
@@ -190,7 +235,7 @@ public sealed class MainForm : Form
         accountList.Items.Clear();
         foreach (var a in Data.Accounts)
         {
-            var item = new ListViewItem(["", "", "", "", "", ""]) { Name = a.UserId.ToString(), Tag = a };
+            var item = new ListViewItem(["", "", "", "", "", "", ""]) { Name = a.UserId.ToString(), Tag = a };
             ApplyRow(item, a);
             accountList.Items.Add(item);
             if (item.Name == selKey) item.Selected = true;
@@ -206,16 +251,16 @@ public sealed class MainForm : Form
         item.Group = running ? gRun : gNot;
         item.Text = $"{a.DisplayName} (@{a.Username})";
         var s = item.SubItems;
-        s[1].Text = a.NeedsRelogin ? "⚠ Re-login" : running ? "Running" : "Not running";
+        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running ? "● Running" : starting.Contains(a.UserId) ? "… Starting" : "Not running";
+        s[2].Text = running ? t!.GameName : "";
         if (running && stats.TryGetValue(a.UserId, out var st))
         {
             var up = DateTime.UtcNow - t!.StartedUtc;
-            s[2].Text = t.GameName;
             s[3].Text = $"{st.Cpu:0.0}%";
             s[4].Text = $"{st.MemMb:0.0} MB";
             s[5].Text = $"{(int)up.TotalHours}:{up:mm\\:ss}";
         }
-        else { s[2].Text = s[3].Text = s[4].Text = s[5].Text = ""; }
+        else { s[3].Text = s[4].Text = s[5].Text = ""; }
     }
 
     void UpdateGroupHeaders()
@@ -346,6 +391,7 @@ public sealed class MainForm : Form
         RefreshLive();
     }
 
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hWnd, string app, string? id);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
@@ -511,7 +557,7 @@ public sealed class MainForm : Form
             {
                 var i = Data.Accounts.FindIndex(x => x.UserId == account.UserId);
                 if (i >= 0) { Data.Accounts[i] = Data.Accounts[i] with { NeedsRelogin = true }; Save(); RefreshAccountRows(); }
-                note = "Login expired. Click Add and sign in again.";
+                note = "Login expired. Click Add account and sign in to it again.";
                 return;
             }
             var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Launcher.NewBrowserTrackerId());
