@@ -20,7 +20,8 @@ public class RobloxApi(HttpMessageHandler? handler = null)
 {
     // UseCookies=false: never let a shared cookie jar leak Set-Cookie between accounts; cookies go only in explicit headers.
     // AllowAutoRedirect=false: keep the manual Cookie header from following redirects.
-    readonly HttpClient _http = new(handler ?? new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false });
+    // 20s timeout: a stalled request must not hold the launch queue for the default 100s
+    readonly HttpClient _http = new(handler ?? new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
 
     static HttpRequestMessage Req(HttpMethod m, string url, string? cookie, string? csrf = null)
     {
@@ -80,13 +81,30 @@ public class RobloxApi(HttpMessageHandler? handler = null)
         return (r.GetProperty("id").GetInt64(), r.GetProperty("name").GetString()!, r.GetProperty("displayName").GetString()!);
     }
 
+    // roblox.com fetches a client assertion and posts it as the ticket request's body. A ticket requested with an
+    // empty body is still issued, but the Roblox player can then be refused when it signs in with it (403).
+    async Task<string> ClientAssertionAsync(string cookie)
+    {
+        try
+        {
+            using var resp = await _http.SendAsync(Req(HttpMethod.Get, "https://auth.roblox.com/v1/client-assertion/", cookie));
+            if (!resp.IsSuccessStatusCode) return "{}";
+            var body = await resp.Content.ReadAsStringAsync();
+            using var _ = JsonDocument.Parse(body); // only pass it on if it's JSON
+            return body;
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException) { return "{}"; } // the ticket request reports real failures
+    }
+
     public async Task<string> GetAuthTicketAsync(string cookie)
     {
+        var assertion = await ClientAssertionAsync(cookie);
         using var resp = await PostAsync(csrf =>
         {
             var r = Req(HttpMethod.Post, "https://auth.roblox.com/v1/authentication-ticket", cookie, csrf);
             r.Headers.TryAddWithoutValidation("Referer", "https://www.roblox.com/");
-            r.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"); // without a JSON body Roblox answers 415
+            r.Headers.TryAddWithoutValidation("Origin", "https://www.roblox.com");
+            r.Content = new StringContent(assertion, System.Text.Encoding.UTF8, "application/json"); // without a JSON body Roblox answers 415
             return r;
         });
         return resp.Headers.TryGetValues("rbx-authentication-ticket", out var t)

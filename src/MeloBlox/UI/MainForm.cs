@@ -284,6 +284,18 @@ public sealed class MainForm : Form
         RefreshLive();
     }
 
+    // A window that closes within a minute was almost always refused at sign-in ("Authentication Failed").
+    // Say so: quick retries make Roblox stricter.
+    void WindowGone(TrackedInstance t)
+    {
+        Drop(t.UserId);
+        if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1))
+        {
+            var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "An account";
+            UpdateStatus($"{name}'s Roblox closed right after opening, probably refused at sign-in. Wait 10+ minutes before trying it again.");
+        }
+    }
+
     void Drop(long userId)
     {
         if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); lowCpuPids.Remove(t.Pid); }
@@ -301,7 +313,7 @@ public sealed class MainForm : Form
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
-                if (p.HasExited || !IsSameProcess(p, t)) { Drop(t.UserId); continue; }
+                if (p.HasExited || !IsSameProcess(p, t)) { WindowGone(t); continue; }
                 ApplyLowCpu(p, slot++, cores, p.Id == inFront);
                 var now = DateTime.UtcNow;
                 var cpu = p.TotalProcessorTime;
@@ -310,7 +322,7 @@ public sealed class MainForm : Form
                 cpuSamples[t.Pid] = (cpu, now);
                 stats[t.UserId] = (pct, p.WorkingSet64 / 1024.0 / 1024.0);
             }
-            catch (Exception) { Drop(t.UserId); } // gone or access denied
+            catch (Exception) { WindowGone(t); } // gone or access denied
         }
         foreach (ListViewItem item in accountList.Items)
             if (item.Tag is Account a) ApplyRow(item, a);
@@ -552,6 +564,7 @@ public sealed class MainForm : Form
         // a status code means Roblox answered but refused; no code means the network failed
         HttpRequestException { StatusCode: { } code } => $"Roblox refused the launch (error {(int)code}). Try again in a minute.",
         HttpRequestException => "Couldn't reach Roblox. Check your connection.",
+        TaskCanceledException => "Roblox didn't answer in time. Check your connection and try again.",
         _ => "Couldn't launch Roblox.",
     };
 

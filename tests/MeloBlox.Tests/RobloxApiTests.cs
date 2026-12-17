@@ -21,16 +21,34 @@ public class RobloxApiTests
     [Fact]
     public async Task GetAuthTicket_RetriesWithCsrfToken()
     {
+        const string assertion = "{\"clientAssertion\":\"A\"}";
         var h = new FakeHandler(
+            _ => Json(assertion),
             _ => { var r = new HttpResponseMessage(HttpStatusCode.Forbidden); r.Headers.Add("x-csrf-token", "T"); return r; },
             _ => { var r = new HttpResponseMessage(HttpStatusCode.OK); r.Headers.Add("rbx-authentication-ticket", "TICKET"); return r; });
         var ticket = await new RobloxApi(h).GetAuthTicketAsync("COOKIE");
         Assert.Equal("TICKET", ticket);
-        Assert.Equal(2, h.Requests.Count);
-        Assert.Equal("T", h.Requests[1].Headers.GetValues("x-csrf-token").Single());
-        Assert.Contains(".ROBLOSECURITY=COOKIE", h.Requests[1].Headers.GetValues("Cookie").Single());
-        // Roblox answers 415 to a ticket request without a JSON body
-        Assert.All(h.Requests, r => Assert.Equal("application/json", r.Content?.Headers.ContentType?.MediaType));
+        Assert.Equal(3, h.Requests.Count);
+        Assert.EndsWith("/v1/client-assertion/", h.Requests[0].RequestUri!.AbsolutePath);
+        Assert.Contains(".ROBLOSECURITY=COOKIE", h.Requests[0].Headers.GetValues("Cookie").Single());
+        Assert.Equal("T", h.Requests[2].Headers.GetValues("x-csrf-token").Single());
+        Assert.Contains(".ROBLOSECURITY=COOKIE", h.Requests[2].Headers.GetValues("Cookie").Single());
+        // the ticket request posts the client assertion as its JSON body, like roblox.com (and Roblox answers 415 without JSON)
+        foreach (var r in h.Requests.Skip(1))
+        {
+            Assert.Equal("application/json", r.Content?.Headers.ContentType?.MediaType);
+            Assert.Equal(assertion, await r.Content!.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task GetAuthTicket_NoClientAssertion_FallsBackToEmptyJson()
+    {
+        var h = new FakeHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+            _ => { var r = new HttpResponseMessage(HttpStatusCode.OK); r.Headers.Add("rbx-authentication-ticket", "TICKET"); return r; });
+        Assert.Equal("TICKET", await new RobloxApi(h).GetAuthTicketAsync("COOKIE"));
+        Assert.Equal("{}", await h.Requests[1].Content!.ReadAsStringAsync());
     }
 
     [Fact]
@@ -62,7 +80,7 @@ public class RobloxApiTests
         var ex = await Assert.ThrowsAsync<RobloxRefusedException>(() => new RobloxApi(h).GetAuthTicketAsync("SECRETCOOKIE"));
         Assert.Equal(403, ex.Status);
         Assert.Equal("Token Validation Failed", ex.Reason);
-        Assert.Equal(3, h.Requests.Count); // first try + two token retries
+        Assert.Equal(4, h.Requests.Count); // client assertion + first try + two token retries
         Assert.DoesNotContain("SECRETCOOKIE", ex.Message);
     }
 
