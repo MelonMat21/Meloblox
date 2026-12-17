@@ -95,4 +95,15 @@ public class LauncherTests
         Assert.True(b.TryAcquire());
         b.Dispose();
     }
+
+    [Fact]
+    public void SingletonLock_HoldsBothNamesAsMutexes()
+    {
+        // current Roblox opens ROBLOX_singletonEvent as a mutex; an event of that name makes Roblox's own open fail
+        var n = "MeloBloxTest_" + Guid.NewGuid();
+        using var a = new SingletonLock(n, n + "_e");
+        Assert.True(a.TryAcquire());
+        Assert.True(Mutex.TryOpenExisting(n, out var m1)); m1!.Dispose();
+        Assert.True(Mutex.TryOpenExisting(n + "_e", out var m2)); m2!.Dispose();
+    }
 }

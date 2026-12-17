@@ -110,3 +110,5 @@ Layout and styling, project and file structure, error-message wording, HTTP clie
 - Holding both before launch did **not** keep a second window open: the user's two-account LaunchCheck kept one window. A controller test without logins kept one window both with and without the lock.
 - The ticket flow itself works: the account launched signed in.
 - Outcome: MeloBlox ships in single-window mode (`SingletonLock.MultiLaunchSupported = false`), as the user decided. Flip it to `true` if a future Roblox version allows it again.
+
+- Update: the lock held ROBLOX_singletonEvent as an event; current Roblox opens it as a mutex. Both names are now held as owned mutexes and multi-launch is back on (untested with real accounts). The earlier check was also muddied by a broken roblox-player link registration.

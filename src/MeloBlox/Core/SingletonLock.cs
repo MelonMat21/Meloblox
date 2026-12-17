@@ -1,37 +1,39 @@
 namespace MeloBlox.Core;
 
-/// <summary>Holds Roblox's single-instance mutex+event so multiple clients can run. Call TryAcquire from the UI thread only: a named Mutex is thread-affine.</summary>
+/// <summary>Holds Roblox's single-instance names so multiple clients can run. Call TryAcquire from the UI thread only: a named Mutex is thread-affine.</summary>
 public sealed class SingletonLock(string mutexName = "ROBLOX_singletonMutex", string eventName = "ROBLOX_singletonEvent") : IDisposable
 {
-    // the lock trick no longer gives a second window on current Roblox (user check, 2026-12-17); set true if that changes
-    public static readonly bool MultiLaunchSupported = false;
+    // Both names are held as owned mutexes: current Roblox opens ROBLOX_singletonEvent as a mutex,
+    // so the old version (which made it an event) kept Roblox's own check failing and only one window stayed.
+    public static readonly bool MultiLaunchSupported = true;
 
-    Mutex? _mutex;
-    EventWaitHandle? _event;
+    readonly List<Mutex> _held = new();
 
-    public bool Owned => _mutex != null;
+    public bool Owned => _held.Count > 0;
 
     public bool TryAcquire()
     {
         if (Owned) return true;
-        Mutex? m = null; EventWaitHandle? e = null; var mNew = false;
-        try
+        var got = new List<Mutex>();
+        var ok = true;
+        foreach (var name in new[] { mutexName, eventName })
         {
-            m = new Mutex(true, mutexName, out mNew);
-            e = new EventWaitHandle(false, EventResetMode.ManualReset, eventName, out var eNew);
-            if (mNew && eNew) { _mutex = m; _event = e; return true; }
+            try
+            {
+                var m = new Mutex(true, name, out var created);
+                if (created) got.Add(m);
+                else { m.Dispose(); ok = false; break; } // Roblox (or another copy) already has it
+            }
+            catch (Exception) { ok = false; break; } // never throw
         }
-        catch (Exception) { } // never throw: fall through and release
-        try { if (mNew) m?.ReleaseMutex(); } catch (Exception) { }
-        m?.Dispose();
-        e?.Dispose();
+        if (ok) { _held.AddRange(got); return true; }
+        foreach (var m in got) { try { m.ReleaseMutex(); } catch (Exception) { } m.Dispose(); }
         return false;
     }
 
     public void Dispose()
     {
-        _event?.Dispose();
-        if (_mutex != null) { _mutex.ReleaseMutex(); _mutex.Dispose(); }
-        _mutex = null; _event = null;
+        foreach (var m in _held) { try { m.ReleaseMutex(); } catch (Exception) { } m.Dispose(); }
+        _held.Clear();
     }
 }
