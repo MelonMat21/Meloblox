@@ -39,6 +39,13 @@ public class LauncherTests
     }
 
     [Fact]
+    public void MyRobloxUri_OpensAppWithoutAnyTicket()
+    {
+        Assert.Equal("roblox-player:1+launchmode:app", Launcher.MyRobloxUri);
+        Assert.DoesNotContain("gameinfo", Launcher.MyRobloxUri); // no MeloBlox account is passed
+    }
+
+    [Fact]
     public void ExeFromCommand_TakesQuotedPath()
     {
         Assert.Equal(@"C:\R\RobloxPlayerBeta.exe", Launcher.ExeFromCommand("\"C:\\R\\RobloxPlayerBeta.exe\" %1"));

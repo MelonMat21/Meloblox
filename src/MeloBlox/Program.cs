@@ -6,8 +6,14 @@ namespace MeloBlox;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args.Contains("--my-roblox")) // desktop shortcut: open your own Roblox next to MeloBlox's windows
+        {
+            try { Launcher.Launch(Launcher.MyRobloxUri); }
+            catch (Exception) { MessageBox.Show("Couldn't start Roblox. Is it installed?", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            return;
+        }
         using var single = new Mutex(true, "MeloBlox_SingleInstance", out var first);
         if (!first) { MessageBox.Show("MeloBlox is already open.", "MeloBlox"); return; }
         ApplicationConfiguration.Initialize();

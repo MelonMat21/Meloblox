@@ -19,6 +19,10 @@ public static class Launcher
         return $"roblox-player:1+launchmode:play+gameinfo:{ticket}+launchtime:{launchTimeMs}+placelauncherurl:{HttpUtility.UrlEncode(plu)}+browsertrackerid:{browserTrackerId}+robloxLocale:en_us+gameLocale:en_us";
     }
 
+    /// <summary>Opens the Roblox app with its own saved login (no MeloBlox account). Unlike a bare start, the
+    /// "app" launch mode runs alongside other Roblox windows while MeloBlox holds the lock.</summary>
+    public const string MyRobloxUri = "roblox-player:1+launchmode:app";
+
     public static long NewBrowserTrackerId() => Random.Shared.NextInt64(1_000_000_000, 1_000_000_000_000);
 
     // Start the registered Roblox player directly (what Windows' link handler runs); fall back to the shell if it isn't registered.

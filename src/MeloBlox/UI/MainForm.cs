@@ -29,6 +29,7 @@ public sealed class MainForm : Form
     readonly Button saveFavoriteButton = new() { Text = "Save as favorite", Enabled = false, AutoSize = true };
     readonly Button addButton = new() { Text = "Add account", AutoSize = true };
     readonly Button removeButton = new() { Text = "Remove account", AutoSize = true };
+    readonly Button myRobloxButton = new() { Text = "My Roblox", AutoSize = true };
     readonly ListView accountList = new()
     {
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, OwnerDraw = true,
@@ -69,8 +70,8 @@ public sealed class MainForm : Form
         statusLabel.BackColor = Head;
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6), BackColor = Bg };
-        bar.Controls.AddRange([linkBox, launchButton, serversButton, saveFavoriteButton, addButton, removeButton]);
-        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton })
+        bar.Controls.AddRange([linkBox, launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton]);
+        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; }
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
@@ -111,6 +112,11 @@ public sealed class MainForm : Form
         accountList.DrawSubItem += DrawSubItem;
         accountList.SelectedIndexChanged += (_, _) => UpdateEnabled();
         addButton.Click += async (_, _) => await AddAccountAsync();
+        myRobloxButton.Click += (_, _) => // your own Roblox login; not tracked, so MeloBlox never ends it
+        {
+            try { Launcher.Launch(Launcher.MyRobloxUri); UpdateStatus("Opened your own Roblox"); }
+            catch (Exception) { UpdateStatus("Couldn't start Roblox."); }
+        };
         removeButton.Click += (_, _) => RemoveSelected();
         removeItem.Click += (_, _) => RemoveSelected();
 
