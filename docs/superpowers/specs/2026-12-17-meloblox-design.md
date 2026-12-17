@@ -103,3 +103,10 @@ Manual check: launch two accounts into two different games at once and confirm b
 ## Left to the builder
 
 Layout and styling, project and file structure, error-message wording, HTTP client details, how ping is displayed.
+
+## Launch check result (2026-12-17)
+
+- Roblox version-dd5930ab197f4590 creates both `ROBLOX_singletonMutex` and `ROBLOX_singletonEvent`.
+- Holding both before launch did **not** keep a second window open: the user's two-account LaunchCheck kept one window. A controller test without logins kept one window both with and without the lock.
+- The ticket flow itself works: the account launched signed in.
+- Outcome: MeloBlox ships in single-window mode (`SingletonLock.MultiLaunchSupported = false`), as the user decided. Flip it to `true` if a future Roblox version allows it again.
