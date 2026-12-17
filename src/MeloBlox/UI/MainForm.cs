@@ -360,6 +360,8 @@ public sealed class MainForm : Form
     static string ErrorNote(Exception ex) => ex switch
     {
         RateLimitedException => "Roblox is rate-limiting; wait a few seconds and try again",
+        // a status code means Roblox answered but refused; no code means the network failed
+        HttpRequestException { StatusCode: { } code } => $"Roblox refused the launch (error {(int)code}). Try again in a minute.",
         HttpRequestException => "Couldn't reach Roblox. Check your connection.",
         _ => "Couldn't launch Roblox.",
     };
