@@ -115,6 +115,9 @@ public sealed class MainForm : Form
 
         endItem.Click += (_, _) => EndSelected();
         accountList.DoubleClick += async (_, _) => await OpenOrLaunchSelectedAsync();
+        var homeItem = new ToolStripMenuItem("Open Roblox (pick a game)");
+        homeItem.Click += async (_, _) => { if (SelectedAccount is { } a) await LaunchAsync(a, Launcher.Home); };
+        menu.Items.Insert(1, homeItem);
         accountList.Groups.AddRange([gRun, gNot]);
         refreshTimer.Tick += (_, _) => RefreshLive();
         refreshTimer.Start();
@@ -282,8 +285,7 @@ public sealed class MainForm : Form
         var target = LinkParser.Parse(linkBox.Text);
         if (target == null && favoritesList.SelectedItems.Count > 0 && favoritesList.SelectedItems[0].Tag is Favorite f)
             target = new LaunchTarget(f.PlaceId);
-        if (target == null) { UpdateStatus("Paste a game link or pick a favorite, then double-click the account"); return; }
-        await LaunchAsync(a, target);
+        await LaunchAsync(a, target ?? Launcher.Home); // nothing chosen: open Roblox home so the user picks a game
     }
 
     static bool IsSameProcess(Process p, TrackedInstance t) =>
@@ -412,7 +414,8 @@ public sealed class MainForm : Form
             }
             if (started is { } su && pid is int pid2 && !tracked.Values.Any(t => t.Pid == pid2) && Data.Accounts.Any(x => x.UserId == account.UserId))
             {
-                var game = Data.Favorites.FirstOrDefault(f => f.PlaceId == target.PlaceId)?.Name ?? $"Place {target.PlaceId}";
+                var game = target == Launcher.Home ? "Roblox home"
+                    : Data.Favorites.FirstOrDefault(f => f.PlaceId == target.PlaceId)?.Name ?? $"Place {target.PlaceId}";
                 Track(new TrackedInstance(account.UserId, pid2, game, su));
             }
             else note = "Launched, but couldn't find its window";

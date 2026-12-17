@@ -15,6 +15,13 @@ public class LauncherTests
     }
 
     [Fact]
+    public void BuildUri_Home_OpensAppWithoutGame()
+    {
+        var uri = Launcher.BuildUri("TICKET", Launcher.Home, 1700000000000, 1234567890);
+        Assert.Equal("roblox-player:1+launchmode:app+gameinfo:TICKET+launchtime:1700000000000+browsertrackerid:1234567890+robloxLocale:en_us+gameLocale:en_us", uri);
+    }
+
+    [Fact]
     public void BuildUri_PlainGame()
     {
         var uri = Launcher.BuildUri("TICKET", new LaunchTarget(920587237), 1700000000000, 1234567890);

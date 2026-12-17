@@ -5,8 +5,13 @@ namespace MeloBlox.Core;
 
 public static class Launcher
 {
+    /// <summary>No game: opens the Roblox app home screen signed in, so the user picks a game there.</summary>
+    public static readonly LaunchTarget Home = new(0);
+
     public static string BuildUri(string ticket, LaunchTarget t, long launchTimeMs, long browserTrackerId)
     {
+        if (t == Home)
+            return $"roblox-player:1+launchmode:app+gameinfo:{ticket}+launchtime:{launchTimeMs}+browsertrackerid:{browserTrackerId}+robloxLocale:en_us+gameLocale:en_us";
         var request = t.LinkCode != null ? "RequestPrivateGame" : t.JobId != null ? "RequestGameJob" : "RequestGame";
         var plu = $"https://www.roblox.com/Game/PlaceLauncher.ashx?request={request}&browserTrackerId={browserTrackerId}&placeId={t.PlaceId}&isPlayTogetherGame=false";
         if (t.LinkCode != null) plu += "&linkCode=" + t.LinkCode;
