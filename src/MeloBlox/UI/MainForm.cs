@@ -115,11 +115,7 @@ public sealed class MainForm : Form
         accountList.DrawSubItem += DrawSubItem;
         accountList.SelectedIndexChanged += (_, _) => UpdateEnabled();
         addButton.Click += async (_, _) => await AddAccountAsync();
-        myRobloxButton.Click += (_, _) => // your own Roblox login; not tracked, so MeloBlox never ends it
-        {
-            try { Launcher.LaunchMyRoblox(); UpdateStatus("Opened your own Roblox"); }
-            catch (Exception) { UpdateStatus("Couldn't start Roblox."); }
-        };
+        myRobloxButton.Click += (_, _) => OpenMyRoblox();
         removeButton.Click += (_, _) => RemoveSelected();
         removeItem.Click += (_, _) => RemoveSelected();
 
@@ -254,6 +250,13 @@ public sealed class MainForm : Form
         UpdateGroupHeaders();
         accountList.Invalidate();
         UpdateEnabled();
+    }
+
+    /// <summary>Your own Roblox login; not tracked, so MeloBlox never ends it.</summary>
+    internal void OpenMyRoblox()
+    {
+        try { Launcher.LaunchMyRoblox(); UpdateStatus("Opened your own Roblox"); }
+        catch (Exception) { UpdateStatus("Couldn't start Roblox."); }
     }
 
     // Low CPU: below-normal priority and 2 cores per window. Only MeloBlox-launched (tracked) windows are touched.

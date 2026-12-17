@@ -8,17 +8,21 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        if (args.Contains("--my-roblox")) // desktop shortcut: open your own Roblox next to MeloBlox's windows
+        // --my-roblox (desktop Roblox Player icon): open your own Roblox next to MeloBlox's windows
+        var myRoblox = args.Contains("--my-roblox");
+        using var single = new Mutex(true, "MeloBlox_SingleInstance", out var first);
+        if (!first)
         {
+            if (!myRoblox) { MessageBox.Show("MeloBlox is already open.", "MeloBlox"); return; }
+            // MeloBlox is open and holds Roblox's lock: just start your Roblox
             try { Launcher.LaunchMyRoblox(); }
             catch (Exception) { MessageBox.Show("Couldn't start Roblox. Is it installed?", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             return;
         }
-        using var single = new Mutex(true, "MeloBlox_SingleInstance", out var first);
-        if (!first) { MessageBox.Show("MeloBlox is already open.", "MeloBlox"); return; }
         ApplicationConfiguration.Initialize();
         LoginForm.SweepStale();
         using var singleton = new SingletonLock();
+        // taken before any Roblox starts (also when opened from the icon), or only one Roblox window can run
         if (SingletonLock.MultiLaunchSupported) singleton.TryAcquire(); // UI thread: the mutex is thread-affine
         var store = new Store(Store.DefaultPath);
         AppData data;
@@ -31,6 +35,8 @@ static class Program
             data = new AppData();
             readOnly = true;
         }
-        Application.Run(new MainForm(store, data, readOnly, singleton));
+        var form = new MainForm(store, data, readOnly, singleton);
+        if (myRoblox) form.Shown += (_, _) => form.OpenMyRoblox();
+        Application.Run(form);
     }
 }
