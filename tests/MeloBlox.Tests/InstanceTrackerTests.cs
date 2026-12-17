@@ -1,0 +1,22 @@
+using MeloBlox.Core;
+
+namespace MeloBlox.Tests;
+
+public class InstanceTrackerTests
+{
+    static HashSet<int> S(params int[] v) => new(v);
+
+    [Fact] public void FindNewPid_OneNew_ReturnsIt() => Assert.Equal(3, InstanceTracker.FindNewPid(S(1, 2), S(1, 2, 3)));
+    [Fact] public void FindNewPid_NoneNew_ReturnsNull() => Assert.Null(InstanceTracker.FindNewPid(S(1), S(1)));
+    [Fact] public void FindNewPid_TwoNew_ReturnsNull() => Assert.Null(InstanceTracker.FindNewPid(S(1), S(1, 2, 3)));
+    [Fact] public void FindNewPid_Exited_ReturnsNull() => Assert.Null(InstanceTracker.FindNewPid(S(1, 2), S(1)));
+
+    [Fact] public void CpuPercent_OneSecondOnFourCores_Is25() =>
+        Assert.Equal(25, InstanceTracker.CpuPercent(TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), 4), 6);
+    [Fact] public void CpuPercent_ZeroWall_IsZero() =>
+        Assert.Equal(0, InstanceTracker.CpuPercent(TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.Zero, 4));
+    [Fact] public void CpuPercent_NegativeDelta_ClampsToZero() =>
+        Assert.Equal(0, InstanceTracker.CpuPercent(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), 4));
+    [Fact] public void CpuPercent_Over100_ClampsTo100() =>
+        Assert.Equal(100, InstanceTracker.CpuPercent(TimeSpan.Zero, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1), 4));
+}

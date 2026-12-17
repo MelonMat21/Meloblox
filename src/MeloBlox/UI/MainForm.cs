@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MeloBlox.Core;
 
 namespace MeloBlox.UI;
@@ -14,8 +15,12 @@ public sealed class MainForm : Form
     internal bool ReadOnly;
     internal RobloxApi Api = new();
     internal SingletonLock Lock;
-    /// <summary>UserIds currently running; later tasks maintain this.</summary>
-    internal HashSet<long> RunningIds = new();
+    /// <summary>Running Roblox windows by UserId (memory only). Task 6 adds entries via Track.</summary>
+    readonly Dictionary<long, TrackedInstance> tracked = new();
+    readonly Dictionary<int, (TimeSpan Cpu, DateTime At)> cpuSamples = new();
+    readonly Dictionary<long, (double Cpu, double MemMb)> stats = new();
+    readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 1000 };
+    readonly ListViewGroup gRun = new("Running (0)"), gNot = new("Not running (0)");
 
     readonly TextBox linkBox = new() { Width = 260, PlaceholderText = "Game link or place id" };
     readonly Button launchButton = new() { Text = "Launch", Enabled = false, AutoSize = true };
@@ -79,6 +84,12 @@ public sealed class MainForm : Form
         removeButton.Click += (_, _) => RemoveSelected();
         removeItem.Click += (_, _) => RemoveSelected();
 
+        endItem.Click += (_, _) => EndSelected();
+        accountList.Groups.AddRange([gRun, gNot]);
+        refreshTimer.Tick += (_, _) => RefreshLive();
+        refreshTimer.Start();
+        FormClosed += (_, _) => refreshTimer.Dispose();
+
         UpdateEnabled();
         RefreshAccountRows();
         RefreshFavorites();
@@ -102,30 +113,102 @@ public sealed class MainForm : Form
     {
         addButton.Enabled = !ReadOnly;
         removeButton.Enabled = removeItem.Enabled = !ReadOnly && SelectedAccount != null;
+        endItem.Enabled = SelectedAccount is { } a && tracked.ContainsKey(a.UserId);
     }
 
     internal void RefreshAccountRows()
     {
         var selKey = accountList.SelectedItems.Count > 0 ? accountList.SelectedItems[0].Name : null;
-        var gRun = new ListViewGroup($"Running ({Data.Accounts.Count(a => RunningIds.Contains(a.UserId))})");
-        var gNot = new ListViewGroup($"Not running ({Data.Accounts.Count(a => !RunningIds.Contains(a.UserId))})");
         accountList.BeginUpdate();
         accountList.Items.Clear();
-        accountList.Groups.Clear();
-        accountList.Groups.AddRange([gRun, gNot]);
         foreach (var a in Data.Accounts)
         {
-            var isRunning = RunningIds.Contains(a.UserId);
-            var status = a.NeedsRelogin ? "⚠ Re-login" : isRunning ? "Running" : "Not running";
-            var item = new ListViewItem(["", status, "", "", "", ""])
-            {
-                Name = a.UserId.ToString(), Tag = a, Group = isRunning ? gRun : gNot,
-            };
-            item.Text = $"{a.DisplayName} (@{a.Username})";
+            var item = new ListViewItem(["", "", "", "", "", ""]) { Name = a.UserId.ToString(), Tag = a };
+            ApplyRow(item, a);
             accountList.Items.Add(item);
             if (item.Name == selKey) item.Selected = true;
         }
+        UpdateGroupHeaders();
         accountList.EndUpdate();
+    }
+
+    /// <summary>Sets one row's cells and group from tracked state, in place.</summary>
+    void ApplyRow(ListViewItem item, Account a)
+    {
+        var running = tracked.TryGetValue(a.UserId, out var t);
+        item.Group = running ? gRun : gNot;
+        item.Text = $"{a.DisplayName} (@{a.Username})";
+        var s = item.SubItems;
+        s[1].Text = a.NeedsRelogin ? "⚠ Re-login" : running ? "Running" : "Not running";
+        if (running && stats.TryGetValue(a.UserId, out var st))
+        {
+            var up = DateTime.UtcNow - t!.StartedUtc;
+            s[2].Text = t.GameName;
+            s[3].Text = $"{st.Cpu:0.0}%";
+            s[4].Text = $"{st.MemMb:0.0} MB";
+            s[5].Text = $"{(int)up.TotalHours}:{up:mm\\:ss}";
+        }
+        else { s[2].Text = s[3].Text = s[4].Text = s[5].Text = ""; }
+    }
+
+    void UpdateGroupHeaders()
+    {
+        var n = accountList.Items.Cast<ListViewItem>().Count(i => i.Group == gRun);
+        gRun.Header = $"Running ({n})";
+        gNot.Header = $"Not running ({accountList.Items.Count - n})";
+    }
+
+    /// <summary>Starts tracking a launched window; replaces any earlier entry for the same account.</summary>
+    internal void Track(TrackedInstance t)
+    {
+        if (tracked.TryGetValue(t.UserId, out var old)) cpuSamples.Remove(old.Pid);
+        tracked[t.UserId] = t;
+        RefreshLive();
+    }
+
+    void Drop(long userId)
+    {
+        if (tracked.Remove(userId, out var t)) cpuSamples.Remove(t.Pid);
+        stats.Remove(userId);
+    }
+
+    void RefreshLive()
+    {
+        var cores = Environment.ProcessorCount;
+        foreach (var t in tracked.Values.ToList())
+        {
+            try
+            {
+                using var p = Process.GetProcessById(t.Pid);
+                if (p.HasExited || p.ProcessName != InstanceTracker.ProcessName) { Drop(t.UserId); continue; }
+                var now = DateTime.UtcNow;
+                var cpu = p.TotalProcessorTime;
+                var pct = cpuSamples.TryGetValue(t.Pid, out var last)
+                    ? InstanceTracker.CpuPercent(last.Cpu, cpu, now - last.At, cores) : 0; // first sample is 0.0%
+                cpuSamples[t.Pid] = (cpu, now);
+                stats[t.UserId] = (pct, p.WorkingSet64 / 1024.0 / 1024.0);
+            }
+            catch (Exception) { Drop(t.UserId); } // gone or access denied
+        }
+        foreach (ListViewItem item in accountList.Items)
+            if (item.Tag is Account a) ApplyRow(item, a);
+        UpdateGroupHeaders();
+        accountList.Invalidate();
+        UpdateEnabled();
+    }
+
+    void EndSelected()
+    {
+        if (SelectedAccount is not { } a || !tracked.TryGetValue(a.UserId, out var t)) return;
+        if (MessageBox.Show(this, $"End Roblox for {a.DisplayName}?", "End Roblox", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        try
+        {
+            using var p = Process.GetProcessById(t.Pid);
+            if (p.ProcessName == InstanceTracker.ProcessName) p.Kill(); // PID-reuse guard
+        }
+        catch (Exception) { } // already exited or access denied: just drop it
+        Drop(a.UserId);
+        RefreshLive();
     }
 
     void RefreshFavorites()
