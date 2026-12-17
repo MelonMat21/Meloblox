@@ -12,3 +12,7 @@ public class AppData
     public List<Account> Accounts { get; set; } = new();
     public List<Favorite> Favorites { get; set; } = new();
 }
+
+public record ServerInfo(string JobId, int Playing, int MaxPlayers, int? Ping);
+
+public record ServerPage(List<ServerInfo> Servers, string? NextCursor);

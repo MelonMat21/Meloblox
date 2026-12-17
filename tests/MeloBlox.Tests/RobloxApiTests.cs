@@ -1,0 +1,82 @@
+using System.Net;
+using MeloBlox.Core;
+
+namespace MeloBlox.Tests;
+
+public class RobloxApiTests
+{
+    sealed class FakeHandler(params Func<HttpRequestMessage, HttpResponseMessage>[] replies) : HttpMessageHandler
+    {
+        public List<HttpRequestMessage> Requests { get; } = new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            return Task.FromResult(replies[Math.Min(Requests.Count, replies.Length) - 1](request));
+        }
+    }
+
+    static HttpResponseMessage Json(string body, HttpStatusCode code = HttpStatusCode.OK) =>
+        new(code) { Content = new StringContent(body) };
+
+    [Fact]
+    public async Task GetAuthTicket_RetriesWithCsrfToken()
+    {
+        var h = new FakeHandler(
+            _ => { var r = new HttpResponseMessage(HttpStatusCode.Forbidden); r.Headers.Add("x-csrf-token", "T"); return r; },
+            _ => { var r = new HttpResponseMessage(HttpStatusCode.OK); r.Headers.Add("rbx-authentication-ticket", "TICKET"); return r; });
+        var ticket = await new RobloxApi(h).GetAuthTicketAsync("COOKIE");
+        Assert.Equal("TICKET", ticket);
+        Assert.Equal(2, h.Requests.Count);
+        Assert.Equal("T", h.Requests[1].Headers.GetValues("x-csrf-token").Single());
+        Assert.Contains(".ROBLOSECURITY=COOKIE", h.Requests[1].Headers.GetValues("Cookie").Single());
+    }
+
+    [Fact]
+    public async Task GetAuthTicket_401_ThrowsSessionExpired()
+    {
+        var h = new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        var ex = await Assert.ThrowsAsync<SessionExpiredException>(() => new RobloxApi(h).GetAuthTicketAsync("SECRETCOOKIE"));
+        Assert.DoesNotContain("SECRETCOOKIE", ex.Message);
+    }
+
+    [Fact]
+    public async Task GetServers_ParsesPage()
+    {
+        var h = new FakeHandler(_ => Json("""{"data":[{"id":"j1","playing":5,"maxPlayers":10,"ping":80}],"nextPageCursor":"c2"}"""));
+        var page = await new RobloxApi(h).GetServersAsync(123, null);
+        Assert.Equal(new ServerInfo("j1", 5, 10, 80), Assert.Single(page.Servers));
+        Assert.Equal("c2", page.NextCursor);
+    }
+
+    [Fact]
+    public async Task GetServers_429_ThrowsRateLimited()
+    {
+        var h = new FakeHandler(_ => new HttpResponseMessage((HttpStatusCode)429));
+        await Assert.ThrowsAsync<RateLimitedException>(() => new RobloxApi(h).GetServersAsync(123, null));
+    }
+
+    [Fact]
+    public async Task GetAuthenticatedUser_Parses()
+    {
+        var h = new FakeHandler(_ => Json("""{"id":7,"name":"bob","displayName":"Bob"}"""));
+        Assert.Equal((7L, "bob", "Bob"), await new RobloxApi(h).GetAuthenticatedUserAsync("C"));
+    }
+
+    [Fact]
+    public async Task ResolveShare_ParsesInviteData()
+    {
+        var h = new FakeHandler(
+            _ => { var r = new HttpResponseMessage(HttpStatusCode.Forbidden); r.Headers.Add("x-csrf-token", "T"); return r; },
+            _ => Json("""{"privateServerInviteData":{"placeId":123,"linkCode":"LC"}}"""));
+        var t = await new RobloxApi(h).ResolveShareAsync("abc", "C");
+        Assert.Equal(new LaunchTarget(123, LinkCode: "LC"), t);
+        Assert.Contains("\"linkId\":\"abc\"", await h.Requests[1].Content!.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task ResolveShare_MissingInviteData_NotSupported()
+    {
+        var h = new FakeHandler(_ => Json("{}"));
+        await Assert.ThrowsAsync<NotSupportedException>(() => new RobloxApi(h).ResolveShareAsync("abc", "C"));
+    }
+}

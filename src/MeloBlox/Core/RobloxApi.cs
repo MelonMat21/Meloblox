@@ -1,0 +1,97 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace MeloBlox.Core;
+
+// Fixed messages on purpose: never include the cookie or response body.
+public class SessionExpiredException() : Exception("Roblox session expired");
+public class RateLimitedException() : Exception("Roblox rate limit hit");
+
+public class RobloxApi(HttpMessageHandler? handler = null)
+{
+    readonly HttpClient _http = handler is null ? new HttpClient() : new HttpClient(handler);
+
+    static HttpRequestMessage Req(HttpMethod m, string url, string? cookie, string? csrf = null)
+    {
+        var r = new HttpRequestMessage(m, url);
+        if (cookie != null) r.Headers.TryAddWithoutValidation("Cookie", ".ROBLOSECURITY=" + cookie);
+        if (csrf != null) r.Headers.TryAddWithoutValidation("x-csrf-token", csrf);
+        return r;
+    }
+
+    static void Check(HttpResponseMessage resp)
+    {
+        if (resp.StatusCode == HttpStatusCode.Unauthorized) throw new SessionExpiredException();
+        if (resp.StatusCode == (HttpStatusCode)429) throw new RateLimitedException();
+        resp.EnsureSuccessStatusCode();
+    }
+
+    // Roblox POSTs answer 403 + x-csrf-token first; retry once with it.
+    async Task<HttpResponseMessage> PostAsync(Func<string?, HttpRequestMessage> make)
+    {
+        var resp = await _http.SendAsync(make(null));
+        if (resp.StatusCode == HttpStatusCode.Forbidden && resp.Headers.TryGetValues("x-csrf-token", out var v))
+        {
+            var token = v.First();
+            resp.Dispose();
+            resp = await _http.SendAsync(make(token));
+        }
+        Check(resp);
+        return resp;
+    }
+
+    public async Task<(long Id, string Name, string DisplayName)> GetAuthenticatedUserAsync(string cookie)
+    {
+        using var resp = await _http.SendAsync(Req(HttpMethod.Get, "https://users.roblox.com/v1/users/authenticated", cookie));
+        Check(resp);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        var r = doc.RootElement;
+        return (r.GetProperty("id").GetInt64(), r.GetProperty("name").GetString()!, r.GetProperty("displayName").GetString()!);
+    }
+
+    public async Task<string> GetAuthTicketAsync(string cookie)
+    {
+        using var resp = await PostAsync(csrf =>
+        {
+            var r = Req(HttpMethod.Post, "https://auth.roblox.com/v1/authentication-ticket", cookie, csrf);
+            r.Headers.TryAddWithoutValidation("Referer", "https://www.roblox.com/");
+            return r;
+        });
+        return resp.Headers.TryGetValues("rbx-authentication-ticket", out var t)
+            ? t.First()
+            : throw new InvalidOperationException("No authentication ticket returned");
+    }
+
+    public async Task<ServerPage> GetServersAsync(long placeId, string? cursor)
+    {
+        var url = $"https://games.roblox.com/v1/games/{placeId}/servers/Public?limit=100";
+        if (!string.IsNullOrEmpty(cursor)) url += "&cursor=" + Uri.EscapeDataString(cursor);
+        using var resp = await _http.SendAsync(Req(HttpMethod.Get, url, null));
+        Check(resp);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        var servers = doc.RootElement.GetProperty("data").EnumerateArray().Select(s => new ServerInfo(
+            s.GetProperty("id").GetString()!,
+            s.GetProperty("playing").GetInt32(),
+            s.GetProperty("maxPlayers").GetInt32(),
+            s.TryGetProperty("ping", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : null)).ToList();
+        var next = doc.RootElement.TryGetProperty("nextPageCursor", out var c) ? c.GetString() : null;
+        return new ServerPage(servers, next);
+    }
+
+    // Response shape is per the brief; not yet verified against a live link.
+    public async Task<LaunchTarget> ResolveShareAsync(string shareCode, string cookie)
+    {
+        using var resp = await PostAsync(csrf =>
+        {
+            var r = Req(HttpMethod.Post, "https://apis.roblox.com/sharelinks/v1/resolve-link", cookie, csrf);
+            r.Content = JsonContent.Create(new { linkId = shareCode, linkType = "Server" });
+            return r;
+        });
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        if (!doc.RootElement.TryGetProperty("privateServerInviteData", out var d)
+            || !d.TryGetProperty("placeId", out var pid) || !d.TryGetProperty("linkCode", out var lc))
+            throw new NotSupportedException("Share links not supported");
+        return new LaunchTarget(pid.GetInt64(), LinkCode: lc.GetString());
+    }
+}
