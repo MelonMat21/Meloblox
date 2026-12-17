@@ -25,7 +25,7 @@ public sealed class MainForm : Form
 
     readonly TextBox linkBox = new() { Width = 260, PlaceholderText = "Game link or place id" };
     readonly Button launchButton = new() { Text = "Launch", Enabled = false, AutoSize = true };
-    readonly Button serversButton = new() { Text = "Servers…", Enabled = false, AutoSize = true };
+    readonly Button serversButton = new() { Text = "Servers…", AutoSize = true };
     readonly Button saveFavoriteButton = new() { Text = "Save as favorite", Enabled = false, AutoSize = true };
     readonly Button addButton = new() { Text = "Add account", AutoSize = true };
     readonly Button removeButton = new() { Text = "Remove account", AutoSize = true };
@@ -79,6 +79,7 @@ public sealed class MainForm : Form
         launchButton.Click += async (_, _) => await LaunchFromBoxAsync();
         launchItem.Click += async (_, _) => await LaunchFromBoxAsync();
         saveFavoriteButton.Click += (_, _) => SaveFavorite();
+        serversButton.Click += (_, _) => OpenServers();
         removeFavItem.Click += (_, _) => RemoveFavorite();
         favMenu.Opening += (_, e) => e.Cancel = favoritesList.SelectedItems.Count == 0;
         favoritesList.DoubleClick += async (_, _) =>
@@ -371,6 +372,17 @@ public sealed class MainForm : Form
             UpdateEnabled();
             if (seq == launchSeq) UpdateStatus(note); // a newer launch owns the status line
         }
+    }
+
+    void OpenServers()
+    {
+        if (LinkParser.Parse(linkBox.Text) is not { PlaceId: > 0 } t) { UpdateStatus("Paste a game link first"); return; }
+        var placeId = t.PlaceId;
+        new ServerListForm(placeId, Api, async job =>
+        {
+            if (SelectedAccount is not { } a) { UpdateStatus("Pick an account"); return; }
+            await LaunchAsync(a, new LaunchTarget(placeId, JobId: job));
+        }).Show(this);
     }
 
     void SaveFavorite()
