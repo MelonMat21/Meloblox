@@ -2,8 +2,9 @@ namespace MeloBlox.Core;
 
 public record LaunchTarget(long PlaceId, string? JobId = null, string? LinkCode = null, string? ShareCode = null);
 
-/// <summary>ProtectedCookie is base64 of DPAPI (CurrentUser) bytes.</summary>
-public record Account(long UserId, string Username, string DisplayName, string ProtectedCookie, bool NeedsRelogin = false);
+/// <summary>ProtectedCookie is base64 of DPAPI (CurrentUser) bytes. BrowserTrackerId stays the same for every launch
+/// of this account, like a real browser's (0 = not made yet; older data files have none).</summary>
+public record Account(long UserId, string Username, string DisplayName, string ProtectedCookie, bool NeedsRelogin = false, long BrowserTrackerId = 0);
 
 public record Favorite(long PlaceId, string Name);
 

@@ -37,6 +37,16 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void BrowserTrackerId_IsKept_AndOldFilesLoadWithout()
+    {
+        var store = new Store(DataPath);
+        store.Save(new AppData { Accounts = { new Account(1, "user", "User", "x", BrowserTrackerId: 123456789012) } });
+        Assert.Equal(123456789012, store.Load().Accounts.Single().BrowserTrackerId);
+        File.WriteAllText(DataPath, """{"Accounts":[{"UserId":1,"Username":"u","DisplayName":"U","ProtectedCookie":"x"}],"Favorites":[]}""");
+        Assert.Equal(0, store.Load().Accounts.Single().BrowserTrackerId);
+    }
+
+    [Fact]
     public void Load_MissingFile_ReturnsEmpty()
     {
         var loaded = new Store(DataPath).Load();

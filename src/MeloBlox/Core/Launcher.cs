@@ -35,6 +35,11 @@ public static class Launcher
         return wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
     }
 
+    /// <summary>How long an account waits after Roblox refused its sign-in before MeloBlox launches it again.</summary>
+    public static readonly TimeSpan RefusedCooldown = TimeSpan.FromMinutes(15);
+
+    public static TimeSpan CooldownLeft(DateTime refusedUtc, DateTime nowUtc) => refusedUtc + RefusedCooldown - nowUtc;
+
     public static long NewBrowserTrackerId() => Random.Shared.NextInt64(1_000_000_000, 1_000_000_000_000);
 
     // Start the registered Roblox player directly (what Windows' link handler runs); fall back to the shell if it isn't registered.

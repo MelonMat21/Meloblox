@@ -124,4 +124,12 @@ public class LauncherTests
         Assert.True(Mutex.TryOpenExisting(n, out var m1)); m1!.Dispose();
         Assert.True(Mutex.TryOpenExisting(n + "_e", out var m2)); m2!.Dispose();
     }
+
+    [Fact]
+    public void CooldownLeft_CountsDownFromRefusal()
+    {
+        var refused = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(TimeSpan.FromMinutes(10), Launcher.CooldownLeft(refused, refused.AddMinutes(5)));
+        Assert.True(Launcher.CooldownLeft(refused, refused.AddMinutes(16)) <= TimeSpan.Zero);
+    }
 }

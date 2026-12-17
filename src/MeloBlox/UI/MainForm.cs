@@ -292,7 +292,8 @@ public sealed class MainForm : Form
         if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1))
         {
             var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "An account";
-            UpdateStatus($"{name}'s Roblox closed right after opening, probably refused at sign-in. Wait 10+ minutes before trying it again.");
+            refusedAtUtc[t.UserId] = DateTime.UtcNow;
+            UpdateStatus($"{name}'s Roblox closed right after opening, probably refused at sign-in. MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
         }
     }
 
@@ -511,9 +512,9 @@ public sealed class MainForm : Form
             });
             if (cookie == null) return;
             var (id, name, display) = await Api.GetAuthenticatedUserAsync(cookie);
-            var acc = new Account(id, name, display, Store.Protect(cookie)); // NeedsRelogin cleared
-            var prev = Data.Accounts.ToList();
             var i = Data.Accounts.FindIndex(a => a.UserId == id);
+            var acc = new Account(id, name, display, Store.Protect(cookie), BrowserTrackerId: i >= 0 ? Data.Accounts[i].BrowserTrackerId : 0); // NeedsRelogin cleared
+            var prev = Data.Accounts.ToList();
             if (i >= 0) Data.Accounts[i] = acc; else Data.Accounts.Add(acc);
             if (!Save()) Data.Accounts = prev;
         }
@@ -568,8 +569,29 @@ public sealed class MainForm : Form
         _ => "Couldn't launch Roblox.",
     };
 
+    // One browser id per account, made on its first launch and saved, the way a real browser keeps its own
+    long TrackerIdFor(long userId)
+    {
+        var i = Data.Accounts.FindIndex(a => a.UserId == userId);
+        if (i < 0) return Launcher.NewBrowserTrackerId();
+        if (Data.Accounts[i].BrowserTrackerId == 0)
+        {
+            Data.Accounts[i] = Data.Accounts[i] with { BrowserTrackerId = Launcher.NewBrowserTrackerId() };
+            Save(); // read-only or failed save: it still works for this session
+        }
+        return Data.Accounts[i].BrowserTrackerId;
+    }
+
+    readonly Dictionary<long, DateTime> refusedAtUtc = new(); // accounts whose window Roblox closed right away
+
     internal async Task LaunchAsync(Account account, LaunchTarget target)
     {
+        // retrying a refused account quickly makes Roblox's block last longer, so hold it back for a while
+        if (refusedAtUtc.TryGetValue(account.UserId, out var refused) && Launcher.CooldownLeft(refused, DateTime.UtcNow) is { } left && left > TimeSpan.Zero)
+        {
+            UpdateStatus($"{account.DisplayName} was refused by Roblox at sign-in. Try again in {Math.Ceiling(left.TotalMinutes)} min: retrying sooner makes the block last longer.");
+            return;
+        }
         // the same account in two windows makes games kick it ("save was updated from another server")
         if (tracked.ContainsKey(account.UserId) || starting.Contains(account.UserId))
         {
@@ -612,7 +634,7 @@ public sealed class MainForm : Form
                 note = "Login expired. Click Add account and sign in to it again.";
                 return;
             }
-            var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Launcher.NewBrowserTrackerId());
+            var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), TrackerIdFor(account.UserId));
             var before = InstanceTracker.RobloxPids();
             var launchedAt = DateTime.Now;
             Launcher.Launch(uri);
