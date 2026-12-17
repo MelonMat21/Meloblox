@@ -46,6 +46,7 @@ public sealed class MainForm : Form
     readonly ContextMenuStrip favMenu = new();
     readonly ToolStripMenuItem removeFavItem = new("Remove favorite");
     bool launching;
+    readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     int launchSeq;
 
     internal MainForm(Store store, AppData data, bool readOnly, SingletonLock singleton)
@@ -369,6 +370,12 @@ public sealed class MainForm : Form
     internal async Task LaunchAsync(Account account, LaunchTarget target)
     {
         if (launching) return;
+        // the same account in two windows makes games kick it ("save was updated from another server")
+        if (tracked.ContainsKey(account.UserId) || starting.Contains(account.UserId))
+        {
+            UpdateStatus($"{account.DisplayName} is already running. Right-click > End Roblox first to relaunch it.");
+            return;
+        }
         launching = true; UpdateEnabled();
         var seq = ++launchSeq;
         var released = false;
@@ -400,6 +407,7 @@ public sealed class MainForm : Form
             var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Launcher.NewBrowserTrackerId());
             var before = InstanceTracker.RobloxPids();
             var launchedAt = DateTime.Now;
+            starting.Add(account.UserId);
             Launcher.Launch(uri);
             launching = false; released = true; UpdateEnabled(); // don't block further launches while we wait for the window
             UpdateStatus("Waiting for Roblox window…");
@@ -427,6 +435,7 @@ public sealed class MainForm : Form
         finally
         {
             if (!released) launching = false;
+            starting.Remove(account.UserId);
             UpdateEnabled();
             if (seq == launchSeq) UpdateStatus(note); // a newer launch owns the status line
         }
