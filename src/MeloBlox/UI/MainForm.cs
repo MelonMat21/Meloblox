@@ -36,7 +36,7 @@ public sealed class MainForm : Form
     };
     readonly ListView favoritesList = new()
     {
-        Dock = DockStyle.Right, Width = 200, View = View.List, BorderStyle = BorderStyle.None,
+        Dock = DockStyle.Fill, View = View.List, BorderStyle = BorderStyle.None,
     };
     readonly Label statusLabel = new() { Dock = DockStyle.Bottom, Height = 24, TextAlign = ContentAlignment.MiddleLeft };
     readonly ContextMenuStrip menu = new();
@@ -57,6 +57,8 @@ public sealed class MainForm : Form
 
         foreach (var (t, w) in new[] { ("Name", 240), ("Status", 100), ("Game", 180), ("CPU", 70), ("Memory", 90), ("Running time", 100) })
             accountList.Columns.Add(t, w);
+        accountList.Columns.Add("", -2); // spacer: fills the header strip right of the last column
+        accountList.SizeChanged += (_, _) => accountList.Columns[^1].Width = -2;
         accountList.BackColor = Bg; accountList.ForeColor = Color.White;
         favoritesList.BackColor = Bg; favoritesList.ForeColor = Color.White;
         statusLabel.BackColor = Head;
@@ -68,7 +70,10 @@ public sealed class MainForm : Form
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
         Controls.Add(accountList); // fill first so docked edges are laid out around it
-        Controls.Add(favoritesList);
+        var favPanel = new Panel { Dock = DockStyle.Right, Width = 220, BackColor = Bg };
+        favPanel.Controls.Add(favoritesList); // fill first, then the docked header
+        favPanel.Controls.Add(new Label { Text = "Favorites", Dock = DockStyle.Top, Height = 26, BackColor = Head, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) });
+        Controls.Add(favPanel);
         Controls.Add(bar);
         Controls.Add(statusLabel);
 
