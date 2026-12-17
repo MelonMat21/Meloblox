@@ -57,8 +57,11 @@ public sealed class MainForm : Form
 
         foreach (var (t, w) in new[] { ("Name", 240), ("Status", 100), ("Game", 180), ("CPU", 70), ("Memory", 90), ("Running time", 100) })
             accountList.Columns.Add(t, w);
-        accountList.Columns.Add("", -2); // spacer: fills the header strip right of the last column
-        accountList.SizeChanged += (_, _) => accountList.Columns[^1].Width = -2;
+        accountList.Columns.Add("", 0); // spacer: fills the header strip right of the last column
+        // exact remainder (not -2) so total width never exceeds ClientSize and no horizontal scrollbar appears
+        void FitSpacer() => accountList.Columns[^1].Width = Math.Max(0, accountList.ClientSize.Width - accountList.Columns.Cast<ColumnHeader>().SkipLast(1).Sum(c => c.Width));
+        accountList.SizeChanged += (_, _) => FitSpacer();
+        FitSpacer();
         accountList.BackColor = Bg; accountList.ForeColor = Color.White;
         favoritesList.BackColor = Bg; favoritesList.ForeColor = Color.White;
         statusLabel.BackColor = Head;
