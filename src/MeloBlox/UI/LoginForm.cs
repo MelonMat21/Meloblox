@@ -10,9 +10,12 @@ public sealed class LoginForm : Form
     readonly string _dir = Path.Combine(Path.GetTempPath(), $"MeloBlox-login-{Guid.NewGuid():N}");
     CoreWebView2Environment? _env;
     string? _cookie;
+    readonly Func<string, Task<bool>> _accept;
+    bool _checking;
 
-    LoginForm()
+    LoginForm(Func<string, Task<bool>> accept)
     {
+        _accept = accept;
         Text = "Log in to Roblox";
         Size = new Size(520, 720);
         StartPosition = FormStartPosition.CenterParent;
@@ -41,15 +44,18 @@ public sealed class LoginForm : Form
     {
         try
         {
-            if (_cookie != null || IsDisposed || _web.IsDisposed || _web.CoreWebView2 == null) return;
+            if (_cookie != null || _checking || IsDisposed || _web.IsDisposed || _web.CoreWebView2 == null) return;
+            _checking = true;
             var cookies = await _web.CoreWebView2.CookieManager.GetCookiesAsync("https://www.roblox.com");
             var c = cookies.FirstOrDefault(x => x.Name == ".ROBLOSECURITY");
             if (c == null || string.IsNullOrEmpty(c.Value) || IsDisposed) return;
+            if (!await _accept(c.Value) || IsDisposed) return; // not signed in yet: wait for the next page
             _cookie = c.Value;
             DialogResult = DialogResult.OK;
             Close();
         }
-        catch (Exception) { } // closed mid-check or transient WebView2 error; next navigation retries
+        catch (Exception) { } // closed mid-check or transient error; next navigation retries
+        finally { _checking = false; }
     }
 
     /// <summary>Delete leftover login profiles from crashed or locked runs.</summary>
@@ -63,9 +69,10 @@ public sealed class LoginForm : Form
         catch (Exception) { }
     }
 
-    public static async Task<string?> ShowLoginAsync(IWin32Window owner)
+    /// <param name="accept">Checks a found cookie with Roblox; the window stays open until it returns true.</param>
+    public static async Task<string?> ShowLoginAsync(IWin32Window owner, Func<string, Task<bool>> accept)
     {
-        var f = new LoginForm();
+        var f = new LoginForm(accept);
         f.ShowDialog(owner);
         var env = f._env;
         var exited = new TaskCompletionSource();

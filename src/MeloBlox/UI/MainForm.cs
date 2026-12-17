@@ -322,7 +322,13 @@ public sealed class MainForm : Form
         if (ReadOnly) return;
         try
         {
-            var cookie = await LoginForm.ShowLoginAsync(this);
+            // only accept a cookie Roblox actually recognises: right after login it can still be a stale/rotating one
+            var cookie = await LoginForm.ShowLoginAsync(this, async c =>
+            {
+                try { await Api.GetAuthenticatedUserAsync(c); return true; }
+                catch (SessionExpiredException) { return false; }
+                catch (Exception) { return true; } // other failures: close and let the call below report them
+            });
             if (cookie == null) return;
             var (id, name, display) = await Api.GetAuthenticatedUserAsync(cookie);
             var acc = new Account(id, name, display, Store.Protect(cookie)); // NeedsRelogin cleared
@@ -331,9 +337,17 @@ public sealed class MainForm : Form
             if (i >= 0) Data.Accounts[i] = acc; else Data.Accounts.Add(acc);
             if (!Save()) Data.Accounts = prev;
         }
-        catch (Exception) // never surface ex.Message: it could carry request details
+        catch (Exception ex) // never surface ex.Message: it could carry request details
         {
-            MessageBox.Show(this, "Could not add account. Check your connection and try again.", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            var why = ex switch
+            {
+                SessionExpiredException => "Roblox didn't accept that login. Try again.",
+                RateLimitedException => "Roblox is rate-limiting. Wait a minute and try again.",
+                HttpRequestException { StatusCode: { } code } => $"Roblox refused the request (error {(int)code}).",
+                HttpRequestException => "Couldn't reach Roblox. Check your connection and try again.",
+                _ => $"Something went wrong ({ex.GetType().Name}).",
+            };
+            MessageBox.Show(this, "Could not add account. " + why, "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         RefreshAccountRows();
     }
