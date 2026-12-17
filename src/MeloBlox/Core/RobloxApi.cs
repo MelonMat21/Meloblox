@@ -58,6 +58,7 @@ public class RobloxApi(HttpMessageHandler? handler = null)
         {
             var r = Req(HttpMethod.Post, "https://auth.roblox.com/v1/authentication-ticket", cookie, csrf);
             r.Headers.TryAddWithoutValidation("Referer", "https://www.roblox.com/");
+            r.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"); // without a JSON body Roblox answers 415
             return r;
         });
         return resp.Headers.TryGetValues("rbx-authentication-ticket", out var t)

@@ -29,6 +29,8 @@ public class RobloxApiTests
         Assert.Equal(2, h.Requests.Count);
         Assert.Equal("T", h.Requests[1].Headers.GetValues("x-csrf-token").Single());
         Assert.Contains(".ROBLOSECURITY=COOKIE", h.Requests[1].Headers.GetValues("Cookie").Single());
+        // Roblox answers 415 to a ticket request without a JSON body
+        Assert.All(h.Requests, r => Assert.Equal("application/json", r.Content?.Headers.ContentType?.MediaType));
     }
 
     [Fact]
