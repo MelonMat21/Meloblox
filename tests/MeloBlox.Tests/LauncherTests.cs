@@ -15,6 +15,30 @@ public class LauncherTests
     }
 
     [Fact]
+    public void FindPlayer_RegisteredMissing_UsesNewestInstalledVersion()
+    {
+        var root = Directory.CreateTempSubdirectory("melo-versions-").FullName;
+        try
+        {
+            string Make(string name, DateTime when, bool player)
+            {
+                var d = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+                if (player) File.WriteAllText(Path.Combine(d, "RobloxPlayerBeta.exe"), "");
+                Directory.SetLastWriteTime(d, when);
+                return Path.Combine(d, "RobloxPlayerBeta.exe");
+            }
+            Make("version-old", new DateTime(2026, 7, 1), true);
+            var newest = Make("version-new", new DateTime(2026, 12, 1), true);
+            Make("version-empty", new DateTime(2026, 12, 15), false); // studio-only folder: no player
+            Assert.Equal(newest, Launcher.FindPlayer(Path.Combine(root, "version-deleted", "RobloxPlayerBeta.exe"), root));
+            var old = Path.Combine(root, "version-old", "RobloxPlayerBeta.exe");
+            Assert.Equal(old, Launcher.FindPlayer(old, root)); // a registered player that exists wins
+            Assert.Null(Launcher.FindPlayer(null, Path.Combine(root, "nope")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void ExeFromCommand_TakesQuotedPath()
     {
         Assert.Equal(@"C:\R\RobloxPlayerBeta.exe", Launcher.ExeFromCommand("\"C:\\R\\RobloxPlayerBeta.exe\" %1"));

@@ -25,9 +25,23 @@ public static class Launcher
     public static void Launch(string uri)
     {
         using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"roblox-player\shell\open\command");
-        var exe = ExeFromCommand(key?.GetValue("") as string);
-        if (exe != null && File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri }, UseShellExecute = false });
+        var versions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "Versions");
+        var exe = FindPlayer(ExeFromCommand(key?.GetValue("") as string), versions);
+        if (exe != null) Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri }, UseShellExecute = false });
         else Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+    }
+
+    /// <summary>The registered player if it exists; else the newest installed RobloxPlayerBeta.exe
+    /// (Roblox updates can delete the version the link registration still points to).</summary>
+    public static string? FindPlayer(string? registered, string versionsDir)
+    {
+        if (registered != null && File.Exists(registered)) return registered;
+        if (!Directory.Exists(versionsDir)) return null;
+        return new DirectoryInfo(versionsDir).GetDirectories()
+            .Where(d => File.Exists(Path.Combine(d.FullName, "RobloxPlayerBeta.exe")))
+            .OrderByDescending(d => d.LastWriteTimeUtc)
+            .Select(d => Path.Combine(d.FullName, "RobloxPlayerBeta.exe"))
+            .FirstOrDefault();
     }
 
     /// <summary>The program path from a registry open-command like <c>"C:\...\RobloxPlayerBeta.exe" %1</c>.</summary>
