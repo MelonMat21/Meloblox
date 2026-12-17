@@ -114,6 +114,7 @@ public sealed class MainForm : Form
         removeItem.Click += (_, _) => RemoveSelected();
 
         endItem.Click += (_, _) => EndSelected();
+        accountList.DoubleClick += async (_, _) => await OpenOrLaunchSelectedAsync();
         accountList.Groups.AddRange([gRun, gNot]);
         refreshTimer.Tick += (_, _) => RefreshLive();
         refreshTimer.Start();
@@ -254,6 +255,35 @@ public sealed class MainForm : Form
         catch (Exception) { } // already exited or access denied: just drop it
         Drop(a.UserId);
         RefreshLive();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+
+    // Double-click a row: bring its Roblox window to the front, or launch it into the link box game / selected favorite.
+    async Task OpenOrLaunchSelectedAsync()
+    {
+        if (SelectedAccount is not { } a) return;
+        if (tracked.TryGetValue(a.UserId, out var t))
+        {
+            try
+            {
+                using var p = Process.GetProcessById(t.Pid);
+                if (IsSameProcess(p, t) && p.MainWindowHandle != IntPtr.Zero)
+                {
+                    if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9); // SW_RESTORE
+                    SetForegroundWindow(p.MainWindowHandle);
+                    return;
+                }
+            }
+            catch (Exception) { } // exited: fall through and launch
+        }
+        var target = LinkParser.Parse(linkBox.Text);
+        if (target == null && favoritesList.SelectedItems.Count > 0 && favoritesList.SelectedItems[0].Tag is Favorite f)
+            target = new LaunchTarget(f.PlaceId);
+        if (target == null) { UpdateStatus("Paste a game link or pick a favorite, then double-click the account"); return; }
+        await LaunchAsync(a, target);
     }
 
     static bool IsSameProcess(Process p, TrackedInstance t) =>
