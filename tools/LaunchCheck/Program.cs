@@ -25,6 +25,8 @@ for (var n = 1; n <= 2; n++)
     {
         // Never print ex.Message/stack: could echo request details.
         Console.WriteLine($"Account {n} failed: {ex.GetType().Name} (see type; details withheld).");
+        Console.WriteLine("Press Enter to exit."); // keep a double-clicked window open
+        Console.ReadLine();
         return 1;
     }
     Console.WriteLine($"Launched account {n}");
