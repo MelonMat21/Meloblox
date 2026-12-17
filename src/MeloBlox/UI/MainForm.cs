@@ -266,23 +266,22 @@ public sealed class MainForm : Form
     async Task AddAccountAsync()
     {
         if (ReadOnly) return;
-        var prev = Data.Accounts.ToList();
         try
         {
             var cookie = await LoginForm.ShowLoginAsync(this);
             if (cookie == null) return;
             var (id, name, display) = await Api.GetAuthenticatedUserAsync(cookie);
             var acc = new Account(id, name, display, Store.Protect(cookie)); // NeedsRelogin cleared
+            var prev = Data.Accounts.ToList();
             var i = Data.Accounts.FindIndex(a => a.UserId == id);
             if (i >= 0) Data.Accounts[i] = acc; else Data.Accounts.Add(acc);
             if (!Save()) Data.Accounts = prev;
-            RefreshAccountRows();
         }
         catch (Exception) // never surface ex.Message: it could carry request details
         {
-            Data.Accounts = prev;
             MessageBox.Show(this, "Could not add account. Check your connection and try again.", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+        RefreshAccountRows();
     }
 
     void RemoveSelected()
@@ -320,13 +319,15 @@ public sealed class MainForm : Form
         string? note = null;
         try
         {
-            if (!Lock.Owned) Lock.TryAcquire();
+            if (SingletonLock.MultiLaunchSupported && !Lock.Owned) Lock.TryAcquire();
             string ticket;
             try
             {
                 var cookie = Store.Unprotect(account.ProtectedCookie);
                 if (target.ShareCode != null) target = await Api.ResolveShareAsync(target.ShareCode, cookie);
                 ticket = await Api.GetAuthTicketAsync(cookie);
+                var ri = Data.Accounts.FindIndex(x => x.UserId == account.UserId);
+                if (ri >= 0 && Data.Accounts[ri].NeedsRelogin) { Data.Accounts[ri] = Data.Accounts[ri] with { NeedsRelogin = false }; Save(); RefreshAccountRows(); }
             }
             catch (NotSupportedException)
             {
@@ -358,7 +359,7 @@ public sealed class MainForm : Form
                 }
                 catch (Exception) { } // exited already
             }
-            if (started is { } su && pid is int pid2 && Data.Accounts.Any(x => x.UserId == account.UserId))
+            if (started is { } su && pid is int pid2 && !tracked.Values.Any(t => t.Pid == pid2) && Data.Accounts.Any(x => x.UserId == account.UserId))
             {
                 var game = Data.Favorites.FirstOrDefault(f => f.PlaceId == target.PlaceId)?.Name ?? $"Place {target.PlaceId}";
                 Track(new TrackedInstance(account.UserId, pid2, game, su));

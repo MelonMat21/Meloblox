@@ -32,7 +32,11 @@ public class Store(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(data, Json));
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+        {
+            using (var w = new StreamWriter(fs, leaveOpen: true)) w.Write(JsonSerializer.Serialize(data, Json));
+            fs.Flush(flushToDisk: true);
+        }
         File.Move(tmp, path, overwrite: true);
     }
 

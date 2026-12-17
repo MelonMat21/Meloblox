@@ -10,6 +10,7 @@ public static class LinkParser
         input = input?.Trim() ?? "";
         if (long.TryParse(input, out var bare)) return bare > 0 ? new LaunchTarget(bare) : null;
 
+        if (!input.Contains(":") && !input.Contains("//") && input.Length > 0) input = "https://" + input; // scheme-less link
         string query, path = "";
         var isRoblox = input.StartsWith("roblox:", StringComparison.OrdinalIgnoreCase);
         if (isRoblox)

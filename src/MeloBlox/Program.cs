@@ -8,10 +8,12 @@ static class Program
     [STAThread]
     static void Main()
     {
+        using var single = new Mutex(true, "MeloBlox_SingleInstance", out var first);
+        if (!first) { MessageBox.Show("MeloBlox is already open.", "MeloBlox"); return; }
         ApplicationConfiguration.Initialize();
         LoginForm.SweepStale();
         using var singleton = new SingletonLock();
-        singleton.TryAcquire(); // UI thread: the mutex is thread-affine
+        if (SingletonLock.MultiLaunchSupported) singleton.TryAcquire(); // UI thread: the mutex is thread-affine
         var store = new Store(Store.DefaultPath);
         AppData data;
         var readOnly = false;
