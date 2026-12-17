@@ -26,6 +26,17 @@ public static class InstanceTracker
         return Math.Clamp((cpuNow - cpuBefore) / (wall * cores) * 100, 0, 100);
     }
 
+    /// <summary>Affinity mask giving window <paramref name="index"/> its own 2 cores (wrapping), so N windows can't all max every core.</summary>
+    public static long LowCpuMask(int index, int cores)
+    {
+        cores = Math.Clamp(cores, 1, 64);
+        var pairs = (cores + 1) / 2;
+        var first = index % pairs * 2;
+        long mask = 1L << first;
+        if (first + 1 < cores) mask |= 1L << (first + 1);
+        return mask;
+    }
+
     public static IReadOnlySet<int> RobloxPids()
     {
         var procs = Process.GetProcessesByName(ProcessName);

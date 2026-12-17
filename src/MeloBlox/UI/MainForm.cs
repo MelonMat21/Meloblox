@@ -30,6 +30,8 @@ public sealed class MainForm : Form
     readonly Button addButton = new() { Text = "Add account", AutoSize = true };
     readonly Button removeButton = new() { Text = "Remove account", AutoSize = true };
     readonly Button myRobloxButton = new() { Text = "My Roblox", AutoSize = true };
+    readonly CheckBox lowCpuBox = new() { Text = "Low CPU", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
+    readonly HashSet<int> lowCpuPids = new(); // windows we limited, so turning it off restores only those
     readonly ListView accountList = new()
     {
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, OwnerDraw = true,
@@ -70,7 +72,8 @@ public sealed class MainForm : Form
         statusLabel.BackColor = Head;
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6), BackColor = Bg };
-        bar.Controls.AddRange([linkBox, launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton]);
+        bar.Controls.AddRange([linkBox, launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton, lowCpuBox]);
+        lowCpuBox.CheckedChanged += (_, _) => RefreshLive();
         foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; }
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
@@ -221,7 +224,7 @@ public sealed class MainForm : Form
 
     void Drop(long userId)
     {
-        if (tracked.Remove(userId, out var t)) cpuSamples.Remove(t.Pid);
+        if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); lowCpuPids.Remove(t.Pid); }
         stats.Remove(userId);
     }
 
@@ -229,12 +232,14 @@ public sealed class MainForm : Form
     {
         FitSpacer();
         var cores = Environment.ProcessorCount;
-        foreach (var t in tracked.Values.ToList())
+        var slot = 0;
+        foreach (var t in tracked.Values.OrderBy(x => x.StartedUtc).ToList())
         {
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
                 if (p.HasExited || !IsSameProcess(p, t)) { Drop(t.UserId); continue; }
+                ApplyLowCpu(p, slot++, cores);
                 var now = DateTime.UtcNow;
                 var cpu = p.TotalProcessorTime;
                 var pct = cpuSamples.TryGetValue(t.Pid, out var last)
@@ -249,6 +254,27 @@ public sealed class MainForm : Form
         UpdateGroupHeaders();
         accountList.Invalidate();
         UpdateEnabled();
+    }
+
+    // Low CPU: below-normal priority and 2 cores per window. Only MeloBlox-launched (tracked) windows are touched.
+    void ApplyLowCpu(Process p, int slot, int cores)
+    {
+        try
+        {
+            if (lowCpuBox.Checked)
+            {
+                var mask = (IntPtr)InstanceTracker.LowCpuMask(slot, cores);
+                if (p.ProcessorAffinity != mask) p.ProcessorAffinity = mask;
+                if (p.PriorityClass != ProcessPriorityClass.BelowNormal) p.PriorityClass = ProcessPriorityClass.BelowNormal;
+                lowCpuPids.Add(p.Id);
+            }
+            else if (lowCpuPids.Remove(p.Id))
+            {
+                p.ProcessorAffinity = (IntPtr)(cores >= 64 ? -1L : (1L << cores) - 1);
+                p.PriorityClass = ProcessPriorityClass.Normal;
+            }
+        }
+        catch (Exception) { UpdateStatus("Windows didn't allow changing a Roblox window's CPU use"); }
     }
 
     void EndSelected()

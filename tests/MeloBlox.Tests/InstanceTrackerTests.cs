@@ -17,6 +17,16 @@ public class InstanceTrackerTests
         Assert.Equal(0, InstanceTracker.CpuPercent(TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.Zero, 4));
     [Fact] public void CpuPercent_NegativeDelta_ClampsToZero() =>
         Assert.Equal(0, InstanceTracker.CpuPercent(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), 4));
+    // Low CPU: each window gets its own 2 cores, wrapping around
+    [Fact] public void LowCpuMask_SpreadsWindowsOverCores()
+    {
+        Assert.Equal(0b0011, InstanceTracker.LowCpuMask(0, 8));
+        Assert.Equal(0b1100, InstanceTracker.LowCpuMask(1, 8));
+        Assert.Equal(0b0011, InstanceTracker.LowCpuMask(4, 8)); // 5th window wraps to the first pair
+        Assert.Equal(0b0001, InstanceTracker.LowCpuMask(0, 1)); // single-core PC keeps its only core
+        Assert.Equal(0b0100, InstanceTracker.LowCpuMask(1, 3)); // odd core count: last pair is one core
+    }
+
     [Fact] public void CpuPercent_Over100_ClampsTo100() =>
         Assert.Equal(100, InstanceTracker.CpuPercent(TimeSpan.Zero, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1), 4));
 }
