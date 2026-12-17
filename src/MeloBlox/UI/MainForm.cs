@@ -423,7 +423,7 @@ public sealed class MainForm : Form
             }
             else note = "Launched, but couldn't find its window";
         }
-        catch (Exception ex) { note = ex is Win32Exception ? "Couldn't start Roblox." : ErrorNote(ex); }
+        catch (Exception ex) { note = ex is Win32Exception w ? $"Couldn't start Roblox (error {w.NativeErrorCode})." : ErrorNote(ex); }
         finally
         {
             if (!released) launching = false;

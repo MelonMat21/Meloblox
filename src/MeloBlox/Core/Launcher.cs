@@ -21,5 +21,22 @@ public static class Launcher
 
     public static long NewBrowserTrackerId() => Random.Shared.NextInt64(1_000_000_000, 1_000_000_000_000);
 
-    public static void Launch(string uri) => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+    // Start the registered Roblox player directly (what Windows' link handler runs); fall back to the shell if it isn't registered.
+    public static void Launch(string uri)
+    {
+        using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"roblox-player\shell\open\command");
+        var exe = ExeFromCommand(key?.GetValue("") as string);
+        if (exe != null && File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri }, UseShellExecute = false });
+        else Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+    }
+
+    /// <summary>The program path from a registry open-command like <c>"C:\...\RobloxPlayerBeta.exe" %1</c>.</summary>
+    public static string? ExeFromCommand(string? command)
+    {
+        var c = command?.Trim();
+        if (string.IsNullOrEmpty(c)) return null;
+        if (c[0] == '"') { var end = c.IndexOf('"', 1); return end > 1 ? c[1..end] : null; }
+        var sp = c.IndexOf(' ');
+        return sp < 0 ? c : c[..sp];
+    }
 }

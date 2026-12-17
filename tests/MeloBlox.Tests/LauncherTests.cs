@@ -15,6 +15,15 @@ public class LauncherTests
     }
 
     [Fact]
+    public void ExeFromCommand_TakesQuotedPath()
+    {
+        Assert.Equal(@"C:\R\RobloxPlayerBeta.exe", Launcher.ExeFromCommand("\"C:\\R\\RobloxPlayerBeta.exe\" %1"));
+        Assert.Equal(@"C:\R\RobloxPlayerBeta.exe", Launcher.ExeFromCommand(@"C:\R\RobloxPlayerBeta.exe %1"));
+        Assert.Null(Launcher.ExeFromCommand(null));
+        Assert.Null(Launcher.ExeFromCommand("  "));
+    }
+
+    [Fact]
     public void BuildUri_Home_OpensAppWithoutGame()
     {
         var uri = Launcher.BuildUri("TICKET", Launcher.Home, 1700000000000, 1234567890);
