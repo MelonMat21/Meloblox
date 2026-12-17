@@ -55,12 +55,13 @@ public sealed class MainForm : Form
         Size = new Size(1000, 560);
         BackColor = Bg; ForeColor = Color.White;
 
-        foreach (var (t, w) in new[] { ("Name", 240), ("Status", 100), ("Game", 180), ("CPU", 70), ("Memory", 90), ("Running time", 100) })
+        foreach (var (t, w) in new[] { ("Name", 190), ("Status", 90), ("Game", 150), ("CPU", 60), ("Memory", 80), ("Running time", 100) })
             accountList.Columns.Add(t, w);
         accountList.Columns.Add("", 0); // spacer: fills the header strip right of the last column
-        // exact remainder (not -2) so total width never exceeds ClientSize and no horizontal scrollbar appears
-        void FitSpacer() => accountList.Columns[^1].Width = Math.Max(0, accountList.ClientSize.Width - accountList.Columns.Cast<ColumnHeader>().SkipLast(1).Sum(c => c.Width));
-        accountList.SizeChanged += (_, _) => FitSpacer();
+        foreach (var ev in new Action<EventHandler>[] { h => accountList.SizeChanged += h, h => accountList.ClientSizeChanged += h, h => accountList.HandleCreated += h })
+            ev((_, _) => FitSpacer());
+        accountList.Layout += (_, _) => FitSpacer();
+        accountList.ColumnWidthChanged += (_, _) => FitSpacer();
         FitSpacer();
         accountList.BackColor = Bg; accountList.ForeColor = Color.White;
         favoritesList.BackColor = Bg; favoritesList.ForeColor = Color.White;
@@ -124,6 +125,16 @@ public sealed class MainForm : Form
         UpdateStatus();
     }
 
+    bool fitting;
+    // exact remainder (minus slack: native ListView shows HSCROLL when total >= client width) so no horizontal scrollbar appears
+    void FitSpacer()
+    {
+        if (fitting) return;
+        fitting = true;
+        try { accountList.Columns[^1].Width = Math.Max(0, accountList.ClientSize.Width - accountList.Columns.Cast<ColumnHeader>().SkipLast(1).Sum(c => c.Width) - 1); }
+        finally { fitting = false; }
+    }
+
     void DrawSubItem(object? s, DrawListViewSubItemEventArgs e)
     {
         var selected = e.Item!.Selected;
@@ -148,6 +159,7 @@ public sealed class MainForm : Form
 
     internal void RefreshAccountRows()
     {
+        FitSpacer();
         var selKey = accountList.SelectedItems.Count > 0 ? accountList.SelectedItems[0].Name : null;
         accountList.BeginUpdate();
         accountList.Items.Clear();
@@ -204,6 +216,7 @@ public sealed class MainForm : Form
 
     void RefreshLive()
     {
+        FitSpacer();
         var cores = Environment.ProcessorCount;
         foreach (var t in tracked.Values.ToList())
         {
