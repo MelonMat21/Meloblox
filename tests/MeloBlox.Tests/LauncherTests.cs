@@ -39,6 +39,16 @@ public class LauncherTests
     }
 
     [Fact]
+    public void WaitBeforeNext_SpacesLaunches()
+    {
+        var t0 = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
+        var gap = TimeSpan.FromSeconds(20);
+        Assert.Equal(TimeSpan.Zero, Launcher.WaitBeforeNext(DateTime.MinValue, t0, gap)); // first launch: no wait
+        Assert.Equal(TimeSpan.FromSeconds(15), Launcher.WaitBeforeNext(t0, t0.AddSeconds(5), gap));
+        Assert.Equal(TimeSpan.Zero, Launcher.WaitBeforeNext(t0, t0.AddSeconds(30), gap));
+    }
+
+    [Fact]
     public void MyRobloxUri_OpensAppWithoutAnyTicket()
     {
         var uri = Launcher.MyRobloxUri(1700000000000);

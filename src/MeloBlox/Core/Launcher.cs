@@ -25,6 +25,16 @@ public static class Launcher
 
     public static void LaunchMyRoblox() => Launch(MyRobloxUri(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
 
+    /// <summary>Gap between MeloBlox launches: bursts of logins make Roblox show its "confirm you're human" check.</summary>
+    public static readonly TimeSpan LaunchGap = TimeSpan.FromSeconds(20);
+
+    public static TimeSpan WaitBeforeNext(DateTime lastLaunchUtc, DateTime nowUtc, TimeSpan gap)
+    {
+        if (lastLaunchUtc == DateTime.MinValue) return TimeSpan.Zero;
+        var wait = lastLaunchUtc + gap - nowUtc;
+        return wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+    }
+
     public static long NewBrowserTrackerId() => Random.Shared.NextInt64(1_000_000_000, 1_000_000_000_000);
 
     // Start the registered Roblox player directly (what Windows' link handler runs); fall back to the shell if it isn't registered.

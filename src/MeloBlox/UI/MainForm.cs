@@ -50,7 +50,9 @@ public sealed class MainForm : Form
     readonly ToolStripMenuItem removeItem = new("Remove account");
     readonly ContextMenuStrip favMenu = new();
     readonly ToolStripMenuItem removeFavItem = new("Remove favorite");
-    bool launching;
+    readonly SemaphoreSlim launchGate = new(1, 1);
+    DateTime lastLaunchUtc = DateTime.MinValue;
+    readonly Dictionary<long, LaunchTarget> lastTargets = new(); // what each account last launched into, for Rejoin
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     int launchSeq;
 
@@ -134,6 +136,9 @@ public sealed class MainForm : Form
         var homeItem = new ToolStripMenuItem("Open Roblox (pick a game)");
         homeItem.Click += async (_, _) => { if (SelectedAccount is { } a) await LaunchAsync(a, Launcher.Home); };
         menu.Items.Insert(1, homeItem);
+        var rejoinItem = new ToolStripMenuItem("Rejoin (fixes wrong account after an error)");
+        rejoinItem.Click += async (_, _) => await RejoinSelectedAsync();
+        menu.Items.Insert(2, rejoinItem);
         accountList.Groups.AddRange([gRun, gNot]);
         refreshTimer.Tick += (_, _) => RefreshLive();
         refreshTimer.Start();
@@ -173,7 +178,7 @@ public sealed class MainForm : Form
         addButton.Enabled = !ReadOnly;
         removeButton.Enabled = removeItem.Enabled = !ReadOnly && SelectedAccount != null;
         endItem.Enabled = SelectedAccount is { } a && tracked.ContainsKey(a.UserId);
-        launchButton.Enabled = launchItem.Enabled = !launching && SelectedAccount != null;
+        launchButton.Enabled = launchItem.Enabled = SelectedAccount != null;
         saveFavoriteButton.Enabled = !ReadOnly && LinkParser.Parse(linkBox.Text) is { PlaceId: > 0 };
     }
 
@@ -260,6 +265,25 @@ public sealed class MainForm : Form
         UpdateGroupHeaders();
         accountList.Invalidate();
         UpdateEnabled();
+    }
+
+    /// <summary>After a join error, Roblox's Retry uses the PC's shared saved login (often another account).
+    /// Rejoin closes this account's window and relaunches it with its own fresh login into the same game.</summary>
+    async Task RejoinSelectedAsync()
+    {
+        if (SelectedAccount is not { } a) return;
+        if (tracked.TryGetValue(a.UserId, out var t))
+        {
+            try
+            {
+                using var p = Process.GetProcessById(t.Pid);
+                if (IsSameProcess(p, t)) { p.Kill(); p.WaitForExit(5000); } // PID-reuse guard: only our own window
+            }
+            catch (Exception) { } // already gone
+            Drop(a.UserId);
+            RefreshLive();
+        }
+        await LaunchAsync(a, lastTargets.GetValueOrDefault(a.UserId, Launcher.Home));
     }
 
     /// <summary>Your own Roblox login; not tracked, so MeloBlox never ends it.</summary>
@@ -444,19 +468,26 @@ public sealed class MainForm : Form
 
     internal async Task LaunchAsync(Account account, LaunchTarget target)
     {
-        if (launching) return;
         // the same account in two windows makes games kick it ("save was updated from another server")
         if (tracked.ContainsKey(account.UserId) || starting.Contains(account.UserId))
         {
-            UpdateStatus($"{account.DisplayName} is already running. Right-click > End Roblox first to relaunch it.");
+            UpdateStatus($"{account.DisplayName} is already running or queued. Right-click > Rejoin to restart it.");
             return;
         }
-        launching = true; UpdateEnabled();
+        starting.Add(account.UserId); // also blocks a duplicate while it waits in the queue
         var seq = ++launchSeq;
         var released = false;
         string? note = null;
+        await launchGate.WaitAsync(); // one launch at a time, spaced by Launcher.LaunchGap
         try
         {
+            var wait = Launcher.WaitBeforeNext(lastLaunchUtc, DateTime.UtcNow, Launcher.LaunchGap);
+            if (wait > TimeSpan.Zero)
+            {
+                UpdateStatus($"Waiting {Math.Ceiling(wait.TotalSeconds)}s before launching {account.DisplayName} (avoids Roblox's human check)…");
+                await Task.Delay(wait);
+            }
+            if (!Data.Accounts.Any(x => x.UserId == account.UserId)) return; // removed while queued
             if (SingletonLock.MultiLaunchSupported && !Lock.Owned) Lock.TryAcquire();
             string ticket;
             try
@@ -482,9 +513,10 @@ public sealed class MainForm : Form
             var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Launcher.NewBrowserTrackerId());
             var before = InstanceTracker.RobloxPids();
             var launchedAt = DateTime.Now;
-            starting.Add(account.UserId);
             Launcher.Launch(uri);
-            launching = false; released = true; UpdateEnabled(); // don't block further launches while we wait for the window
+            lastLaunchUtc = DateTime.UtcNow;
+            lastTargets[account.UserId] = target; // for Rejoin
+            launchGate.Release(); released = true; // let the next queued launch start its wait
             UpdateStatus("Waiting for Roblox window…");
             var pid = await InstanceTracker.WaitForNewPidAsync(before, TimeSpan.FromSeconds(20));
             DateTime? started = null;
@@ -512,7 +544,7 @@ public sealed class MainForm : Form
         catch (Exception ex) { note = ex is Win32Exception w ? $"Couldn't start Roblox (error {w.NativeErrorCode})." : ErrorNote(ex); }
         finally
         {
-            if (!released) launching = false;
+            if (!released) launchGate.Release();
             starting.Remove(account.UserId);
             UpdateEnabled();
             if (seq == launchSeq) UpdateStatus(note); // a newer launch owns the status line
