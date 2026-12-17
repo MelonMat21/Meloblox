@@ -23,7 +23,7 @@ public sealed class MainForm : Form
     readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 1000 };
     readonly ListViewGroup gRun = new("Running (0)"), gNot = new("Not running (0)");
 
-    readonly TextBox linkBox = new() { Width = 260, PlaceholderText = "Game link or place id" };
+    readonly TextBox linkBox = new() { Width = 260, PlaceholderText = "Game link (optional)" };
     readonly Button launchButton = new() { Text = "Launch", Enabled = false, AutoSize = true };
     readonly Button serversButton = new() { Text = "Servers…", AutoSize = true };
     readonly Button saveFavoriteButton = new() { Text = "Save as favorite", Enabled = false, AutoSize = true };
@@ -352,6 +352,7 @@ public sealed class MainForm : Form
     {
         if (SelectedAccount is not { } a) { UpdateStatus("Pick an account"); return; }
         var target = LinkParser.Parse(linkBox.Text);
+        if (target == null && string.IsNullOrWhiteSpace(linkBox.Text)) { await OpenOrLaunchSelectedAsync(); return; } // no link: favorite or Roblox home
         if (target == null) { UpdateStatus("Not a Roblox game or server link"); return; }
         await LaunchAsync(a, target);
     }
