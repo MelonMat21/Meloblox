@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MeloBlox/MeloBlox.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MeloBlox.Tests/MeloBlox.Tests.csproj" />
+  </Folder>
+</Solution>
