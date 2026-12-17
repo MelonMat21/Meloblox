@@ -32,6 +32,8 @@ public sealed class MainForm : Form
     readonly Button myRobloxButton = new() { Text = "My Roblox", AutoSize = true };
     readonly CheckBox lowCpuBox = new() { Text = "Low CPU", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
     readonly HashSet<int> lowCpuPids = new(); // windows we limited, so turning it off restores only those
+    readonly CheckBox antiAfkBox = new() { Text = "Anti-AFK", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
+    readonly System.Windows.Forms.Timer afkTimer = new() { Interval = (int)AntiAfk.Interval.TotalMilliseconds };
     readonly ListView accountList = new()
     {
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, OwnerDraw = true,
@@ -72,8 +74,16 @@ public sealed class MainForm : Form
         statusLabel.BackColor = Head;
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6), BackColor = Bg };
-        bar.Controls.AddRange([linkBox, launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton, lowCpuBox]);
+        bar.Controls.AddRange([linkBox, launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton, lowCpuBox, antiAfkBox]);
         lowCpuBox.CheckedChanged += (_, _) => RefreshLive();
+        antiAfkBox.CheckedChanged += (_, _) =>
+        {
+            afkTimer.Interval = (int)AntiAfk.Interval.TotalMilliseconds;
+            afkTimer.Enabled = antiAfkBox.Checked;
+            UpdateStatus(antiAfkBox.Checked ? "Anti-AFK on: every 10 min each window gets a Space tap" : "Anti-AFK off");
+        };
+        afkTimer.Tick += (_, _) => NudgeAll();
+        FormClosed += (_, _) => afkTimer.Dispose();
         foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, myRobloxButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; }
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
@@ -257,6 +267,22 @@ public sealed class MainForm : Form
     {
         try { Launcher.LaunchMyRoblox(); UpdateStatus("Opened your own Roblox"); }
         catch (Exception) { UpdateStatus("Couldn't start Roblox."); }
+    }
+
+    // Anti-AFK: only MeloBlox-launched (tracked) windows; waits while you're using the PC so it never steals your typing
+    void NudgeAll()
+    {
+        if (AntiAfk.UserBusyNow()) { afkTimer.Interval = 30_000; return; } // try again shortly
+        afkTimer.Interval = (int)AntiAfk.Interval.TotalMilliseconds;
+        foreach (var t in tracked.Values.ToList())
+        {
+            try
+            {
+                using var p = Process.GetProcessById(t.Pid);
+                if (IsSameProcess(p, t)) AntiAfk.Nudge(p.MainWindowHandle);
+            }
+            catch (Exception) { } // exited: the refresh drops it
+        }
     }
 
     // Low CPU: below-normal priority and 2 cores per window. Only MeloBlox-launched (tracked) windows are touched.
@@ -477,6 +503,9 @@ public sealed class MainForm : Form
                 var game = target == Launcher.Home ? "Roblox home"
                     : Data.Favorites.FirstOrDefault(f => f.PlaceId == target.PlaceId)?.Name ?? $"Place {target.PlaceId}";
                 Track(new TrackedInstance(account.UserId, pid2, game, su));
+                // Roblox keeps one saved login per PC: home-screen windows can fall back to the last account after an error
+                if (target == Launcher.Home && tracked.Count > 1)
+                    note = "Tip: with several accounts, pick the game in MeloBlox (link or favorite) so each window keeps its own account";
             }
             else note = "Launched, but couldn't find its window";
         }
