@@ -3,6 +3,8 @@ namespace MeloBlox.Core;
 /// <summary>Holds Roblox's single-instance mutex+event so multiple clients can run. Call TryAcquire from the UI thread only: a named Mutex is thread-affine.</summary>
 public sealed class SingletonLock(string mutexName = "ROBLOX_singletonMutex", string eventName = "ROBLOX_singletonEvent") : IDisposable
 {
+    public const bool MultiLaunchSupported = true;
+
     Mutex? _mutex;
     EventWaitHandle? _event;
 

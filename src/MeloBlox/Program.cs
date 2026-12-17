@@ -1,16 +1,27 @@
+using MeloBlox.Core;
+using MeloBlox.UI;
+
 namespace MeloBlox;
 
 static class Program
 {
-    /// <summary>
-    ///  The main entry point for the application.
-    /// </summary>
     [STAThread]
     static void Main()
     {
-        // To customize application configuration such as set high DPI settings or default font,
-        // see https://aka.ms/applicationconfiguration.
         ApplicationConfiguration.Initialize();
-        Application.Run(new Form1());
-    }    
+        using var singleton = new SingletonLock();
+        singleton.TryAcquire(); // UI thread: the mutex is thread-affine
+        var store = new Store(Store.DefaultPath);
+        AppData data;
+        var readOnly = false;
+        try { data = store.Load(); }
+        catch (StoreCorruptException)
+        {
+            MessageBox.Show($"Could not read {Store.DefaultPath}. It is corrupt; MeloBlox will open read-only and will not save.",
+                "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            data = new AppData();
+            readOnly = true;
+        }
+        Application.Run(new MainForm(store, data, readOnly, singleton));
+    }
 }
