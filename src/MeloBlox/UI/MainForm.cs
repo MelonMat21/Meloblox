@@ -27,7 +27,7 @@ public sealed class MainForm : Form
     readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 1000 };
     readonly ListViewGroup gRun = new("Running (0)"), gNot = new("Not running (0)");
 
-    readonly TextBox linkBox = new() { Width = 380, PlaceholderText = "Paste a game link, or leave empty for Roblox home" };
+    readonly TextBox linkBox = new() { PlaceholderText = "Paste a game link, or leave empty for Roblox home" };
     readonly Button launchButton = new() { Text = "Launch", Enabled = false, AutoSize = true };
     readonly Button serversButton = new() { Text = "Servers…", AutoSize = true };
     readonly Button saveFavoriteButton = new() { Text = "Save as favorite", Enabled = false, AutoSize = true };
@@ -50,7 +50,7 @@ public sealed class MainForm : Form
     {
         Dock = DockStyle.Fill, View = View.List, BorderStyle = BorderStyle.None,
     };
-    readonly Label statusLabel = new() { Dock = DockStyle.Bottom, Height = 24, TextAlign = ContentAlignment.MiddleLeft };
+    readonly Label statusLabel = new() { Dock = DockStyle.Bottom, TextAlign = ContentAlignment.MiddleLeft };
     readonly ContextMenuStrip menu = new();
     readonly ToolStripMenuItem launchItem = new("Launch") { Enabled = false };
     readonly ToolStripMenuItem endItem = new("End Roblox") { Enabled = false };
@@ -67,15 +67,17 @@ public sealed class MainForm : Form
     {
         Store = store; Data = data; ReadOnly = readOnly; Lock = singleton;
         Text = "MeloBlox";
-        Size = new Size(1120, 640);
-        MinimumSize = new Size(900, 420);
+        int S(int px) => LogicalToDeviceUnits(px); // sizes below are at 100% display scaling
+        Size = Ui.Fit(this, 1120, 640);
+        MinimumSize = Ui.Fit(this, 760, 420);
+        linkBox.Width = S(380); statusLabel.Height = S(26);
         Font = new Font("Segoe UI", 10f);
         BackColor = Bg; ForeColor = Color.White;
-        accountList.SmallImageList = new ImageList { ImageSize = new Size(1, 30) }; // taller rows
+        accountList.SmallImageList = new ImageList { ImageSize = new Size(1, S(30)) }; // taller rows
         accountList.HandleCreated += (_, _) => SetWindowTheme(accountList.Handle, "DarkMode_ItemsView", null); // readable group headers and dark scrollbar
 
         foreach (var (t, w) in new[] { ("Account", 230), ("Status", 120), ("Game", 170), ("CPU", 70), ("Memory", 95), ("Running time", 110) })
-            accountList.Columns.Add(t, w);
+            accountList.Columns.Add(t, S(w));
         accountList.Columns.Add("", 0); // spacer: fills the header strip right of the last column
         foreach (var ev in new Action<EventHandler>[] { h => accountList.SizeChanged += h, h => accountList.ClientSizeChanged += h, h => accountList.HandleCreated += h })
             ev((_, _) => FitSpacer());
@@ -89,7 +91,7 @@ public sealed class MainForm : Form
         FlowLayoutPanel Row(string caption, params Control[] items)
         {
             var row = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 6, 8, 0), BackColor = Bg };
-            row.Controls.Add(new Label { Text = caption, AutoSize = false, Size = new Size(76, 32), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted });
+            row.Controls.Add(new Label { Text = caption, AutoSize = false, Size = new Size(S(76), S(32)), TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted });
             row.Controls.AddRange(items);
             return row;
         }
@@ -123,14 +125,14 @@ public sealed class MainForm : Form
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
         Controls.Add(accountList); // fill first so docked edges are laid out around it
-        var favPanel = new Panel { Dock = DockStyle.Right, Width = 220, BackColor = Bg };
+        var favPanel = new Panel { Dock = DockStyle.Right, Width = S(220), BackColor = Bg };
         favPanel.Controls.Add(favoritesList); // fill first, then the docked header
         favPanel.Controls.Add(new Label
         {
             Text = "Paste a game link and click Save as favorite. Double-click a favorite to start the selected account in it.",
-            Dock = DockStyle.Bottom, Height = 64, ForeColor = Muted, Padding = new Padding(8, 4, 8, 4), Font = new Font("Segoe UI", 8.5f),
+            Dock = DockStyle.Bottom, Height = S(64), ForeColor = Muted, Padding = new Padding(8, 4, 8, 4), Font = new Font("Segoe UI", 8.5f),
         });
-        favPanel.Controls.Add(new Label { Text = "Favorites", Dock = DockStyle.Top, Height = 30, BackColor = Head, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) });
+        favPanel.Controls.Add(new Label { Text = "Favorites", Dock = DockStyle.Top, Height = S(30), BackColor = Head, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) });
         Controls.Add(favPanel);
         Controls.Add(accountRow);
         Controls.Add(gameRow); // added last = top-most
@@ -335,6 +337,7 @@ public sealed class MainForm : Form
     internal void OpenMyRoblox()
     {
         try { Launcher.LaunchMyRoblox(); UpdateStatus("Opened your own Roblox"); }
+        catch (FileNotFoundException) { UpdateStatus(NoRoblox); }
         catch (Exception) { UpdateStatus("Couldn't start Roblox."); }
     }
 
@@ -505,6 +508,8 @@ public sealed class MainForm : Form
         await LaunchAsync(a, target);
     }
 
+    const string NoRoblox = "Roblox isn't installed on this PC. Install it from roblox.com/download, then try again.";
+
     static string ErrorNote(Exception ex) => ex switch
     {
         RateLimitedException => "Roblox is rate-limiting; wait a few seconds and try again",
@@ -591,6 +596,7 @@ public sealed class MainForm : Form
             }
             else note = "Launched, but couldn't find its window";
         }
+        catch (FileNotFoundException) { note = NoRoblox; }
         catch (Exception ex) { note = ex is Win32Exception w ? $"Couldn't start Roblox (error {w.NativeErrorCode})." : ErrorNote(ex); }
         finally
         {
@@ -637,11 +643,11 @@ public sealed class MainForm : Form
         using var dlg = new Form
         {
             Text = "Favorite name", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-            MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(300, 80), BackColor = Bg, ForeColor = Color.White,
+            MaximizeBox = false, MinimizeBox = false, ClientSize = LogicalToDeviceUnits(new Size(300, 80)), BackColor = Bg, ForeColor = Color.White,
         };
-        var box = new TextBox { Text = def, Left = 10, Top = 10, Width = 280, BackColor = Head, ForeColor = Color.White };
-        var ok = new Button { Text = "OK", Left = 130, Top = 44, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", Left = 215, Top = 44, DialogResult = DialogResult.Cancel };
+        var box = new TextBox { Text = def, Left = LogicalToDeviceUnits(10), Top = LogicalToDeviceUnits(10), Width = LogicalToDeviceUnits(280), BackColor = Head, ForeColor = Color.White };
+        var ok = new Button { Text = "OK", Left = LogicalToDeviceUnits(130), Top = LogicalToDeviceUnits(44), AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Left = LogicalToDeviceUnits(215), Top = LogicalToDeviceUnits(44), AutoSize = true, DialogResult = DialogResult.Cancel };
         dlg.Controls.AddRange([box, ok, cancel]);
         dlg.AcceptButton = ok; dlg.CancelButton = cancel;
         return dlg.ShowDialog(this) == DialogResult.OK ? box.Text : null;

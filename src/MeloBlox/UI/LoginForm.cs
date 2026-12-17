@@ -17,7 +17,7 @@ public sealed class LoginForm : Form
     {
         _accept = accept;
         Text = "Log in to Roblox";
-        Size = new Size(520, 720);
+        Size = Ui.Fit(this, 520, 720);
         StartPosition = FormStartPosition.CenterParent;
         Controls.Add(_web);
         Load += async (_, _) =>
@@ -32,8 +32,10 @@ public sealed class LoginForm : Form
             catch (Exception) when (IsDisposed) { } // closed before init finished
             catch (Exception)
             {
-                MessageBox.Show(this, "Could not start the login browser. Make sure the Microsoft Edge WebView2 Runtime is installed.",
-                    "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                // older or stripped-down Windows can lack WebView2; offer Microsoft's own installer page
+                if (MessageBox.Show(this, "The login window needs Microsoft's free WebView2 Runtime, which this PC doesn't have.\n\nOpen Microsoft's download page now? Install it, then click Add account again.",
+                    "MeloBlox", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/") { UseShellExecute = true }); } catch (Exception) { }
                 DialogResult = DialogResult.Cancel;
                 Close();
             }

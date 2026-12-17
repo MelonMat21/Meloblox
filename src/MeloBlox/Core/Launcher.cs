@@ -44,6 +44,7 @@ public static class Launcher
         var versions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "Versions");
         var exe = FindPlayer(ExeFromCommand(key?.GetValue("") as string), versions);
         if (exe != null) Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri }, UseShellExecute = false });
+        else if (key == null) throw new FileNotFoundException("Roblox is not installed");
         else Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
     }
 

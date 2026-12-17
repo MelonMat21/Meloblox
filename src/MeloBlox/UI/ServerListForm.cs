@@ -21,7 +21,7 @@ public sealed class ServerListForm : Form
     };
     readonly Button joinButton = new() { Text = "Join", AutoSize = true, Enabled = false };
     readonly Button moreButton = new() { Text = "Load more", AutoSize = true, Enabled = false };
-    readonly Label statusLabel = new() { Dock = DockStyle.Bottom, Height = 24, TextAlign = ContentAlignment.MiddleLeft, BackColor = Head };
+    readonly Label statusLabel = new() { Dock = DockStyle.Bottom, TextAlign = ContentAlignment.MiddleLeft, BackColor = Head };
     string? cursor;
     bool loading, joining;
 
@@ -29,7 +29,8 @@ public sealed class ServerListForm : Form
     {
         this.placeId = placeId; this.api = api; this.joinJob = joinJob;
         Text = $"Servers - place {placeId}";
-        Size = new Size(560, 480);
+        Size = Ui.Fit(this, 560, 480);
+        statusLabel.Height = LogicalToDeviceUnits(24);
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Bg; ForeColor = Color.White;
 
@@ -42,7 +43,7 @@ public sealed class ServerListForm : Form
         grid.DefaultCellStyle.BackColor = Bg; grid.DefaultCellStyle.ForeColor = Color.White;
         grid.DefaultCellStyle.SelectionBackColor = Sel; grid.DefaultCellStyle.SelectionForeColor = Color.White;
 
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(6), BackColor = Bg };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6), BackColor = Bg };
         bar.Controls.AddRange([joinButton, moreButton]);
         foreach (var b in new[] { joinButton, moreButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; }
