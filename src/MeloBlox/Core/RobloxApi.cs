@@ -10,7 +10,8 @@ public class RateLimitedException() : Exception("Roblox rate limit hit");
 
 public class RobloxApi(HttpMessageHandler? handler = null)
 {
-    readonly HttpClient _http = handler is null ? new HttpClient() : new HttpClient(handler);
+    // UseCookies=false: never let a shared cookie jar leak Set-Cookie between accounts; cookies go only in explicit headers.
+    readonly HttpClient _http = new(handler ?? new SocketsHttpHandler { UseCookies = false });
 
     static HttpRequestMessage Req(HttpMethod m, string url, string? cookie, string? csrf = null)
     {
