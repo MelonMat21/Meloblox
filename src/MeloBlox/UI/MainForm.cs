@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using MeloBlox.Core;
 
@@ -42,6 +43,9 @@ public sealed class MainForm : Form
     readonly ToolStripMenuItem launchItem = new("Launch") { Enabled = false };
     readonly ToolStripMenuItem endItem = new("End Roblox") { Enabled = false };
     readonly ToolStripMenuItem removeItem = new("Remove account");
+    readonly ContextMenuStrip favMenu = new();
+    readonly ToolStripMenuItem removeFavItem = new("Remove favorite");
+    bool launching;
 
     internal MainForm(Store store, AppData data, bool readOnly, SingletonLock singleton)
     {
@@ -69,6 +73,20 @@ public sealed class MainForm : Form
 
         menu.Items.AddRange([launchItem, endItem, removeItem]);
         accountList.ContextMenuStrip = menu;
+        favMenu.Items.Add(removeFavItem);
+        favoritesList.ContextMenuStrip = favMenu;
+        launchButton.Click += async (_, _) => await LaunchFromBoxAsync();
+        launchItem.Click += async (_, _) => await LaunchFromBoxAsync();
+        saveFavoriteButton.Click += (_, _) => SaveFavorite();
+        removeFavItem.Click += (_, _) => RemoveFavorite();
+        favMenu.Opening += (_, e) => e.Cancel = favoritesList.SelectedItems.Count == 0;
+        favoritesList.DoubleClick += async (_, _) =>
+        {
+            if (SelectedAccount is not { } a) { UpdateStatus("Pick an account"); return; }
+            if (favoritesList.SelectedItems.Count > 0 && favoritesList.SelectedItems[0].Tag is Favorite f)
+                await LaunchAsync(a, new LaunchTarget(f.PlaceId));
+        };
+        linkBox.TextChanged += (_, _) => UpdateEnabled();
 
         accountList.DrawColumnHeader += (_, e) =>
         {
@@ -114,6 +132,8 @@ public sealed class MainForm : Form
         addButton.Enabled = !ReadOnly;
         removeButton.Enabled = removeItem.Enabled = !ReadOnly && SelectedAccount != null;
         endItem.Enabled = SelectedAccount is { } a && tracked.ContainsKey(a.UserId);
+        launchButton.Enabled = launchItem.Enabled = !launching && SelectedAccount != null;
+        saveFavoriteButton.Enabled = !ReadOnly && LinkParser.Parse(linkBox.Text) is { PlaceId: > 0 };
     }
 
     internal void RefreshAccountRows()
@@ -180,7 +200,7 @@ public sealed class MainForm : Form
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
-                if (p.HasExited || p.ProcessName != InstanceTracker.ProcessName) { Drop(t.UserId); continue; }
+                if (p.HasExited || !IsSameProcess(p, t)) { Drop(t.UserId); continue; }
                 var now = DateTime.UtcNow;
                 var cpu = p.TotalProcessorTime;
                 var pct = cpuSamples.TryGetValue(t.Pid, out var last)
@@ -201,15 +221,21 @@ public sealed class MainForm : Form
     {
         if (SelectedAccount is not { } a || !tracked.TryGetValue(a.UserId, out var t)) return;
         if (MessageBox.Show(this, $"End Roblox for {a.DisplayName}?", "End Roblox", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        // the dialog pumped messages: the entry may have changed meanwhile
+        if (!tracked.TryGetValue(a.UserId, out var cur) || cur.Pid != t.Pid) return;
         try
         {
             using var p = Process.GetProcessById(t.Pid);
-            if (p.ProcessName == InstanceTracker.ProcessName) p.Kill(); // PID-reuse guard
+            if (IsSameProcess(p, t)) p.Kill(); // PID-reuse guard
         }
         catch (Exception) { } // already exited or access denied: just drop it
         Drop(a.UserId);
         RefreshLive();
     }
+
+    static bool IsSameProcess(Process p, TrackedInstance t) =>
+        p.ProcessName == InstanceTracker.ProcessName
+        && Math.Abs((p.StartTime.ToUniversalTime() - t.StartedUtc).TotalSeconds) <= 2;
 
     void RefreshFavorites()
     {
@@ -217,9 +243,9 @@ public sealed class MainForm : Form
         foreach (var f in Data.Favorites) favoritesList.Items.Add(new ListViewItem(f.Name) { Tag = f });
     }
 
-    void UpdateStatus()
+    void UpdateStatus(string? note = null)
     {
-        statusLabel.Text = (SingletonLock.MultiLaunchSupported ? Lock.Owned ? "Multi-launch on" : "Close Roblox to enable multi-launch" : "Multi-launch unavailable")
+        statusLabel.Text = (note != null ? note + "  |  " : "") + (SingletonLock.MultiLaunchSupported ? Lock.Owned ? "Multi-launch on" : "Close Roblox to enable multi-launch" : "Multi-launch unavailable")
             + (ReadOnly ? "  |  Read-only: data file is corrupt, changes will not be saved" : "");
     }
 
@@ -264,6 +290,109 @@ public sealed class MainForm : Form
         var prev = Data.Accounts.ToList();
         Data.Accounts.RemoveAll(x => x.UserId == a.UserId);
         if (!Save()) Data.Accounts = prev;
+        else Drop(a.UserId); // stop tracking; the process itself is left running
         RefreshAccountRows();
+    }
+
+    async Task LaunchFromBoxAsync()
+    {
+        if (SelectedAccount is not { } a) { UpdateStatus("Pick an account"); return; }
+        var target = LinkParser.Parse(linkBox.Text);
+        if (target == null) { UpdateStatus("Not a Roblox game or server link"); return; }
+        if (target.ShareCode != null)
+        {
+            try { target = await Api.ResolveShareAsync(target.ShareCode, Store.Unprotect(a.ProtectedCookie)); }
+            catch (NotSupportedException) { UpdateStatus("This kind of share link isn't supported. Open it in a browser and copy the game link."); return; }
+            catch (Exception ex) { UpdateStatus(ErrorNote(ex)); return; }
+        }
+        await LaunchAsync(a, target);
+    }
+
+    static string ErrorNote(Exception ex) => ex switch
+    {
+        RateLimitedException => "Roblox is rate-limiting; wait a few seconds and try again",
+        HttpRequestException => "Couldn't reach Roblox. Check your connection.",
+        _ => "Couldn't launch Roblox.",
+    };
+
+    internal async Task LaunchAsync(Account account, LaunchTarget target)
+    {
+        if (launching) return;
+        launching = true; UpdateEnabled();
+        string? note = null;
+        try
+        {
+            if (!Lock.Owned) Lock.TryAcquire();
+            string ticket;
+            try { ticket = await Api.GetAuthTicketAsync(Store.Unprotect(account.ProtectedCookie)); }
+            catch (Exception ex) when (ex is SessionExpiredException or System.Security.Cryptography.CryptographicException or FormatException)
+            {
+                var i = Data.Accounts.FindIndex(x => x.UserId == account.UserId);
+                if (i >= 0) { Data.Accounts[i] = Data.Accounts[i] with { NeedsRelogin = true }; Save(); RefreshAccountRows(); }
+                note = "Login expired. Click Add and sign in again.";
+                return;
+            }
+            var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Launcher.NewBrowserTrackerId());
+            var before = InstanceTracker.RobloxPids();
+            var launchedAt = DateTime.Now;
+            Launcher.Launch(uri);
+            launching = false; UpdateEnabled(); // don't block further launches while we wait for the window
+            UpdateStatus("Waiting for Roblox window…");
+            var pid = await InstanceTracker.WaitForNewPidAsync(before, TimeSpan.FromSeconds(20));
+            DateTime? started = null;
+            if (pid is int pp)
+            {
+                try
+                {
+                    using var p = Process.GetProcessById(pp);
+                    var st = p.StartTime;
+                    if (st >= launchedAt - TimeSpan.FromSeconds(2)) started = st.ToUniversalTime();
+                }
+                catch (Exception) { } // exited already
+            }
+            if (started is { } su && pid is int pid2 && Data.Accounts.Any(x => x.UserId == account.UserId))
+            {
+                var game = Data.Favorites.FirstOrDefault(f => f.PlaceId == target.PlaceId)?.Name ?? $"Place {target.PlaceId}";
+                Track(new TrackedInstance(account.UserId, pid2, game, su));
+            }
+            else note = "Launched, but couldn't find its window";
+        }
+        catch (Exception ex) { note = ex is Win32Exception ? "Couldn't start Roblox." : ErrorNote(ex); }
+        finally { launching = false; UpdateEnabled(); UpdateStatus(note); }
+    }
+
+    void SaveFavorite()
+    {
+        if (ReadOnly || LinkParser.Parse(linkBox.Text) is not { PlaceId: > 0 } t) return;
+        if (Data.Favorites.Any(f => f.PlaceId == t.PlaceId)) { UpdateStatus("Already a favorite"); return; }
+        var name = PromptName($"Place {t.PlaceId}");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        Data.Favorites.Add(new Favorite(t.PlaceId, name.Trim()));
+        if (!Save()) Data.Favorites.RemoveAt(Data.Favorites.Count - 1);
+        RefreshFavorites();
+    }
+
+    void RemoveFavorite()
+    {
+        if (ReadOnly || favoritesList.SelectedItems.Count == 0 || favoritesList.SelectedItems[0].Tag is not Favorite f) return;
+        var prev = Data.Favorites.ToList();
+        Data.Favorites.Remove(f);
+        if (!Save()) Data.Favorites = prev;
+        RefreshFavorites();
+    }
+
+    string? PromptName(string def)
+    {
+        using var dlg = new Form
+        {
+            Text = "Favorite name", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(300, 80), BackColor = Bg, ForeColor = Color.White,
+        };
+        var box = new TextBox { Text = def, Left = 10, Top = 10, Width = 280, BackColor = Head, ForeColor = Color.White };
+        var ok = new Button { Text = "OK", Left = 130, Top = 44, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Left = 215, Top = 44, DialogResult = DialogResult.Cancel };
+        dlg.Controls.AddRange([box, ok, cancel]);
+        dlg.AcceptButton = ok; dlg.CancelButton = cancel;
+        return dlg.ShowDialog(this) == DialogResult.OK ? box.Text : null;
     }
 }
