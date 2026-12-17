@@ -9,6 +9,7 @@ static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
+        LoginForm.SweepStale();
         using var singleton = new SingletonLock();
         singleton.TryAcquire(); // UI thread: the mutex is thread-affine
         var store = new Store(Store.DefaultPath);

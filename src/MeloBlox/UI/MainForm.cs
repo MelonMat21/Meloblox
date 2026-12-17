@@ -140,23 +140,37 @@ public sealed class MainForm : Form
             + (ReadOnly ? "  |  Read-only: data file is corrupt, changes will not be saved" : "");
     }
 
+    /// <summary>The only place that writes the store. False when read-only or the write failed.</summary>
+    internal bool Save()
+    {
+        if (ReadOnly) return false;
+        try { Store.Save(Data); return true; }
+        catch (Exception)
+        {
+            MessageBox.Show(this, "Could not save your data file. Your change was not kept.", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+    }
+
     async Task AddAccountAsync()
     {
         if (ReadOnly) return;
-        var cookie = await LoginForm.ShowLoginAsync(this);
-        if (cookie == null) return;
+        var prev = Data.Accounts.ToList();
         try
         {
+            var cookie = await LoginForm.ShowLoginAsync(this);
+            if (cookie == null) return;
             var (id, name, display) = await Api.GetAuthenticatedUserAsync(cookie);
             var acc = new Account(id, name, display, Store.Protect(cookie)); // NeedsRelogin cleared
             var i = Data.Accounts.FindIndex(a => a.UserId == id);
             if (i >= 0) Data.Accounts[i] = acc; else Data.Accounts.Add(acc);
-            Store.Save(Data);
+            if (!Save()) Data.Accounts = prev;
             RefreshAccountRows();
         }
-        catch (Exception ex) // message only: never include the cookie
+        catch (Exception) // never surface ex.Message: it could carry request details
         {
-            MessageBox.Show(this, "Could not add account: " + ex.Message, "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Data.Accounts = prev;
+            MessageBox.Show(this, "Could not add account. Check your connection and try again.", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -164,8 +178,9 @@ public sealed class MainForm : Form
     {
         if (ReadOnly || SelectedAccount is not { } a) return;
         if (MessageBox.Show(this, $"Remove {a.DisplayName} (@{a.Username})?", "Remove account", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        var prev = Data.Accounts.ToList();
         Data.Accounts.RemoveAll(x => x.UserId == a.UserId);
-        Store.Save(Data);
+        if (!Save()) Data.Accounts = prev;
         RefreshAccountRows();
     }
 }
