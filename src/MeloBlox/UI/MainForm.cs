@@ -117,7 +117,7 @@ public sealed class MainForm : Form
         addButton.Click += async (_, _) => await AddAccountAsync();
         myRobloxButton.Click += (_, _) => // your own Roblox login; not tracked, so MeloBlox never ends it
         {
-            try { Launcher.Launch(Launcher.MyRobloxUri); UpdateStatus("Opened your own Roblox"); }
+            try { Launcher.LaunchMyRoblox(); UpdateStatus("Opened your own Roblox"); }
             catch (Exception) { UpdateStatus("Couldn't start Roblox."); }
         };
         removeButton.Click += (_, _) => RemoveSelected();

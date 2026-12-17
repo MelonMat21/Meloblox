@@ -19,9 +19,11 @@ public static class Launcher
         return $"roblox-player:1+launchmode:play+gameinfo:{ticket}+launchtime:{launchTimeMs}+placelauncherurl:{HttpUtility.UrlEncode(plu)}+browsertrackerid:{browserTrackerId}+robloxLocale:en_us+gameLocale:en_us";
     }
 
-    /// <summary>Opens the Roblox app with its own saved login (no MeloBlox account). Unlike a bare start, the
-    /// "app" launch mode runs alongside other Roblox windows while MeloBlox holds the lock.</summary>
-    public const string MyRobloxUri = "roblox-player:1+launchmode:app";
+    /// <summary>Opens the Roblox app with its own saved login (no MeloBlox account). The launch time is required:
+    /// without it Roblox's "NoReload" check hands off to an already-open Roblox home window and exits.</summary>
+    public static string MyRobloxUri(long launchTimeMs) => $"roblox-player:1+launchmode:app+launchtime:{launchTimeMs}";
+
+    public static void LaunchMyRoblox() => Launch(MyRobloxUri(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
 
     public static long NewBrowserTrackerId() => Random.Shared.NextInt64(1_000_000_000, 1_000_000_000_000);
 

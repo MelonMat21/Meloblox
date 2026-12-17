@@ -41,8 +41,9 @@ public class LauncherTests
     [Fact]
     public void MyRobloxUri_OpensAppWithoutAnyTicket()
     {
-        Assert.Equal("roblox-player:1+launchmode:app", Launcher.MyRobloxUri);
-        Assert.DoesNotContain("gameinfo", Launcher.MyRobloxUri); // no MeloBlox account is passed
+        var uri = Launcher.MyRobloxUri(1700000000000);
+        Assert.Equal("roblox-player:1+launchmode:app+launchtime:1700000000000", uri); // launch time stops Roblox reusing an open window
+        Assert.DoesNotContain("gameinfo", uri); // no MeloBlox account is passed
     }
 
     [Fact]

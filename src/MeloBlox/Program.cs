@@ -10,7 +10,7 @@ static class Program
     {
         if (args.Contains("--my-roblox")) // desktop shortcut: open your own Roblox next to MeloBlox's windows
         {
-            try { Launcher.Launch(Launcher.MyRobloxUri); }
+            try { Launcher.LaunchMyRoblox(); }
             catch (Exception) { MessageBox.Show("Couldn't start Roblox. Is it installed?", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             return;
         }
