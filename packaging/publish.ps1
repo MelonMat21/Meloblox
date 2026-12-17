@@ -11,5 +11,5 @@ if ($LASTEXITCODE) { throw "publish failed" }
 Copy-Item packaging\README.txt $Out -Force
 $zip = "dist\MeloBlox.zip"
 Remove-Item $zip -ErrorAction SilentlyContinue
-Compress-Archive -Path "$Out\*" -DestinationPath $zip
+Compress-Archive -Path "$Out\MeloBlox.exe", "$Out\README.txt" -DestinationPath $zip # only these: $Out may hold leftovers from older builds
 "Built $Out and $zip"
