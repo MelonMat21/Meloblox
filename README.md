@@ -144,7 +144,7 @@ Tip: always start **MeloBlox first**, then open your own Roblox. If Roblox is op
 
 ### Low CPU
 
-Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited to 2 CPU cores each. That's handy when several windows are idle. Untick it to put them back to normal.
+Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited to 2 CPU cores each. That's handy when several windows are idle. The window you're using always runs at full speed. Untick it to put them back to normal.
 
 ### Anti-AFK
 
@@ -152,6 +152,7 @@ Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each o
 
 - It waits while you're typing or moving the mouse, so it never interrupts you.
 - It only touches windows MeloBlox opened.
+- It never touches the window you have in front, so it can't break a "Press and hold" check.
 - Use it sparingly. Long, constant idling across many accounts is the kind of pattern Roblox may flag.
 
 ---
@@ -166,6 +167,9 @@ Install Roblox from [roblox.com/download](https://www.roblox.com/download), open
 
 **The login window says WebView2 is missing**
 Click **Yes** to open Microsoft's download page, install the *WebView2 Runtime*, then click **Add account** again. Most Windows 10/11 PCs already have it.
+
+**"Press and hold" keeps saying "Please try again"**
+Hold the button without moving the mouse until it fills completely, or click it once and hold **Space**. If it keeps failing, close that window, sign in to the account at roblox.com in a browser and pass the check there, then click **Rejoin**. After many failures, wait 15–30 minutes before trying again.
 
 **"Roblox wants this account to confirm it's human"**
 Roblox wants a human check for that account. Click **Add account**, sign in to that account again, and finish the check in the login window. MeloBlox will never solve these checks for you.

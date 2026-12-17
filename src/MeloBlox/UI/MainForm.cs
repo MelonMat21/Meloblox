@@ -120,8 +120,8 @@ public sealed class MainForm : Form
         tips.SetToolTip(rejoinButton, "After a join error, use this instead of Roblox's Retry: restarts the window with this account's own login.");
         tips.SetToolTip(endButton, "Close the selected account's Roblox window.");
         tips.SetToolTip(myRobloxButton, "Open Roblox with your own login, separate from the accounts here.");
-        tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each.");
-        tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space in each window so games don't kick you for being idle. Waits while you're using the PC.");
+        tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each. The window you're using always runs at full speed.");
+        tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space in each window so games don't kick you for being idle. Waits while you're using the PC and never touches the window you have in front.");
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
         Controls.Add(accountList); // fill first so docked edges are laid out around it
@@ -291,13 +291,14 @@ public sealed class MainForm : Form
         FitSpacer();
         var cores = Environment.ProcessorCount;
         var slot = 0;
+        var inFront = AntiAfk.ForegroundPid();
         foreach (var t in tracked.Values.OrderBy(x => x.StartedUtc).ToList())
         {
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
                 if (p.HasExited || !IsSameProcess(p, t)) { Drop(t.UserId); continue; }
-                ApplyLowCpu(p, slot++, cores);
+                ApplyLowCpu(p, slot++, cores, p.Id == inFront);
                 var now = DateTime.UtcNow;
                 var cpu = p.TotalProcessorTime;
                 var pct = cpuSamples.TryGetValue(t.Pid, out var last)
@@ -351,18 +352,18 @@ public sealed class MainForm : Form
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t)) AntiAfk.Nudge(p.MainWindowHandle);
+                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) AntiAfk.Nudge(p.MainWindowHandle); // you're using that one: not idle, and a nudge would break a press-and-hold check
             }
             catch (Exception) { } // exited: the refresh drops it
         }
     }
 
     // Low CPU: below-normal priority and 2 cores per window. Only MeloBlox-launched (tracked) windows are touched.
-    void ApplyLowCpu(Process p, int slot, int cores)
+    void ApplyLowCpu(Process p, int slot, int cores, bool inFront)
     {
         try
         {
-            if (lowCpuBox.Checked)
+            if (lowCpuBox.Checked && !inFront) // the window you're using runs at full speed (security checks fail when it lags)
             {
                 var mask = (IntPtr)InstanceTracker.LowCpuMask(slot, cores);
                 if (p.ProcessorAffinity != mask) p.ProcessorAffinity = mask;

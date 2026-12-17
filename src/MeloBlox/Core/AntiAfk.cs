@@ -17,6 +17,13 @@ public static class AntiAfk
         return GetLastInputInfo(ref info) && UserBusy(info.dwTime, (uint)Environment.TickCount, thresholdMs);
     }
 
+    /// <summary>Process id of the window you're using right now (0 if none).</summary>
+    public static int ForegroundPid()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
+        return (int)pid;
+    }
+
     /// <summary>Focuses <paramref name="window"/>, taps Space, then puts the previous window and minimized state back.</summary>
     public static void Nudge(IntPtr window)
     {
@@ -58,6 +65,7 @@ public static class AntiAfk
 
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
