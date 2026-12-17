@@ -1,11 +1,13 @@
 {
   "0": "Task",
   "1": "MainForm",
-  "2": "Task 3: Roblox API, launch URI, single-instance lock",
+  "2": "LaunchTarget",
   "3": "MeloBlox.Core",
   "4": "Store",
   "5": "Fact",
   "6": "MeloBlox.Tests.csproj",
   "7": "MeloBlox: multi-account Roblox launcher (design)",
-  "8": "LoginForm"
+  "8": "ServerListForm",
+  "9": "AntiAfk",
+  "10": "publish.ps1"
 }
