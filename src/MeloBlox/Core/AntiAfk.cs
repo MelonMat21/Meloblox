@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace MeloBlox.Core;
 
-/// <summary>Keeps Roblox's 20-minute idle kick away by briefly focusing a window and tapping Space.
+/// <summary>Keeps Roblox's 20-minute idle kick away by briefly focusing a window and tapping Space (or clicking a spot you chose).
 /// Uses normal Windows input only; never reads or changes Roblox's memory.</summary>
 public static class AntiAfk
 {
@@ -24,8 +24,35 @@ public static class AntiAfk
         return (int)pid;
     }
 
-    /// <summary>Focuses <paramref name="window"/>, taps Space, then puts the previous window and minimized state back.</summary>
-    public static void Nudge(IntPtr window)
+    /// <summary>Where <paramref name="screen"/> sits inside <paramref name="client"/>, as 0..1 fractions (so it fits any window size); null if outside.</summary>
+    public static PointF? SpotIn(Rectangle client, Point screen) =>
+        client.Width > 0 && client.Height > 0 && client.Contains(screen)
+            ? new PointF((screen.X - client.X) / (float)client.Width, (screen.Y - client.Y) / (float)client.Height) : null;
+
+    /// <summary>The screen point for a spot from <see cref="SpotIn"/> in a window whose client area is <paramref name="client"/>.</summary>
+    public static Point SpotToScreen(Rectangle client, PointF spot) =>
+        new(client.X + (int)(spot.X * client.Width), client.Y + (int)(spot.Y * client.Height));
+
+    /// <summary>A window's inside area (without title bar), in screen coordinates.</summary>
+    public static Rectangle ClientOnScreen(IntPtr window)
+    {
+        GetClientRect(window, out var r);
+        var p = new POINT();
+        ClientToScreen(window, ref p);
+        return new Rectangle(p.X, p.Y, r.Right, r.Bottom);
+    }
+
+    /// <summary>The top-level window under the mouse, its process id, and the mouse position.</summary>
+    public static (IntPtr Window, int Pid, Point Cursor) UnderCursor()
+    {
+        GetCursorPos(out var c);
+        var w = GetAncestor(WindowFromPoint(c), GA_ROOT);
+        GetWindowThreadProcessId(w, out var pid);
+        return (w, (int)pid, new Point(c.X, c.Y));
+    }
+
+    /// <summary>Focuses <paramref name="window"/>, taps Space (or clicks <paramref name="spot"/>), then puts the previous window, mouse and minimized state back.</summary>
+    public static void Nudge(IntPtr window, PointF? spot = null)
     {
         if (window == IntPtr.Zero) return;
         var previous = GetForegroundWindow();
@@ -34,7 +61,11 @@ public static class AntiAfk
         TapKey(VK_MENU); // Windows only lets a background app take focus right after a keypress
         SetForegroundWindow(window);
         Thread.Sleep(150);
-        if (GetForegroundWindow() == window) TapKey(VK_SPACE); // never type into some other app
+        if (GetForegroundWindow() == window) // never type or click into some other app
+        {
+            if (spot is { } s) ClickAt(SpotToScreen(ClientOnScreen(window), s));
+            else TapKey(VK_SPACE);
+        }
         Thread.Sleep(100);
         if (wasMinimized) ShowWindow(window, SW_MINIMIZE);
         if (previous != IntPtr.Zero && previous != window) SetForegroundWindow(previous);
@@ -53,15 +84,32 @@ public static class AntiAfk
         SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
+    static void ClickAt(Point p)
+    {
+        GetCursorPos(out var back);
+        SetCursorPos(p.X, p.Y);
+        var inputs = new[]
+        {
+            new INPUT { type = INPUT_MOUSE, mi = new MOUSEINPUT { dwFlags = MOUSEEVENTF_LEFTDOWN } },
+            new INPUT { type = INPUT_MOUSE, mi = new MOUSEINPUT { dwFlags = MOUSEEVENTF_LEFTUP } },
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        Thread.Sleep(50);
+        SetCursorPos(back.X, back.Y); // put your mouse back where it was
+    }
+
     const int SW_RESTORE = 9, SW_MINIMIZE = 6;
+    const uint GA_ROOT = 2, INPUT_MOUSE = 0, MOUSEEVENTF_LEFTDOWN = 0x2, MOUSEEVENTF_LEFTUP = 0x4;
     const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2;
     const ushort VK_SPACE = 0x20, VK_MENU = 0x12;
 
     [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
     [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
     // union sized for MOUSEINPUT, the largest member, so cbSize matches what Windows expects
-    [StructLayout(LayoutKind.Explicit)] struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KEYBDINPUT ki; [FieldOffset(8)] MOUSEPAD pad; }
-    [StructLayout(LayoutKind.Sequential)] struct MOUSEPAD { int dx, dy; uint data, flags, time; IntPtr extra; }
+    [StructLayout(LayoutKind.Explicit)] struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KEYBDINPUT ki; [FieldOffset(8)] public MOUSEINPUT mi; }
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -69,5 +117,11 @@ public static class AntiAfk
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 }

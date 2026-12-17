@@ -40,6 +40,8 @@ public sealed class MainForm : Form
     readonly CheckBox lowCpuBox = new() { Text = "Low CPU", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
     readonly HashSet<int> lowCpuPids = new(); // windows we limited, so turning it off restores only those
     readonly CheckBox antiAfkBox = new() { Text = "Anti-AFK", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
+    readonly Button spotButton = new() { Text = "Set click spot", AutoSize = true };
+    PointF? afkSpot; // where Anti-AFK clicks, as a fraction of the window; null = tap Space. Kept until MeloBlox closes.
     readonly System.Windows.Forms.Timer afkTimer = new() { Interval = (int)AntiAfk.Interval.TotalMilliseconds };
     readonly ListView accountList = new()
     {
@@ -96,7 +98,7 @@ public sealed class MainForm : Form
             return row;
         }
         var gameRow = Row("Game", linkBox, launchButton, serversButton, saveFavoriteButton);
-        var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, myRobloxButton, lowCpuBox, antiAfkBox);
+        var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, myRobloxButton, lowCpuBox, antiAfkBox, spotButton);
         accountRow.Padding = new Padding(8, 2, 8, 8);
         linkBox.Margin = new Padding(3, 6, 3, 3);
         lowCpuBox.CheckedChanged += (_, _) => RefreshLive();
@@ -104,11 +106,12 @@ public sealed class MainForm : Form
         {
             afkTimer.Interval = (int)AntiAfk.Interval.TotalMilliseconds;
             afkTimer.Enabled = antiAfkBox.Checked;
-            UpdateStatus(antiAfkBox.Checked ? "Anti-AFK on: every 10 min each window gets a Space tap" : "Anti-AFK off");
+            UpdateStatus(antiAfkBox.Checked ? $"Anti-AFK on: every 10 min each window gets {AfkAction}" : "Anti-AFK off");
         };
         afkTimer.Tick += (_, _) => NudgeAll();
+        spotButton.Click += async (_, _) => await PickSpotAsync();
         FormClosed += (_, _) => afkTimer.Dispose();
-        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, myRobloxButton })
+        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, myRobloxButton, spotButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; b.Padding = new Padding(6, 2, 6, 2); b.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#444444"); }
         launchButton.BackColor = Accent; launchButton.FlatAppearance.BorderColor = Accent; // the main action
         tips.SetToolTip(linkBox, "Paste a Roblox game or server link. Leave it empty to open Roblox home, or the favorite you picked.");
@@ -121,7 +124,8 @@ public sealed class MainForm : Form
         tips.SetToolTip(endButton, "Close the selected account's Roblox window.");
         tips.SetToolTip(myRobloxButton, "Open Roblox with your own login, separate from the accounts here.");
         tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each. The window you're using always runs at full speed.");
-        tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space in each window so games don't kick you for being idle. Waits while you're using the PC and never touches the window you have in front.");
+        tips.SetToolTip(spotButton, "Choose a spot for Anti-AFK to click instead of tapping Space. Pick a harmless spot, not a buy or summon button.");
+        tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space (or click your chosen spot) in each window so games don't kick you for being idle. Waits while you're using the PC and never touches the window you have in front.");
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
         Controls.Add(accountList); // fill first so docked edges are laid out around it
@@ -343,6 +347,35 @@ public sealed class MainForm : Form
     }
 
     // Anti-AFK: only MeloBlox-launched (tracked) windows; waits while you're using the PC so it never steals your typing
+    string AfkAction => afkSpot == null ? "a Space tap" : "a click on your chosen spot";
+
+    // Pick the Anti-AFK click spot: you point at it in one MeloBlox window, and every window gets the same relative spot
+    async Task PickSpotAsync()
+    {
+        if (afkSpot != null)
+        {
+            afkSpot = null; spotButton.Text = "Set click spot";
+            UpdateStatus("Anti-AFK will tap Space again");
+            return;
+        }
+        spotButton.Enabled = false;
+        try
+        {
+            for (var i = 5; i > 0; i--)
+            {
+                UpdateStatus($"Point your mouse at a harmless spot inside a MeloBlox Roblox window... {i}");
+                await Task.Delay(1000);
+            }
+            var (window, pid, cursor) = AntiAfk.UnderCursor();
+            if (!tracked.Values.Any(t => t.Pid == pid)) { UpdateStatus("That wasn't a Roblox window MeloBlox opened. Click Set click spot and try again."); return; }
+            afkSpot = AntiAfk.SpotIn(AntiAfk.ClientOnScreen(window), cursor);
+            if (afkSpot == null) { UpdateStatus("Point inside the game area, not the title bar. Try again."); return; }
+            spotButton.Text = "Clear click spot";
+            UpdateStatus("Spot saved. Anti-AFK will click it in every window every 10 minutes" + (antiAfkBox.Checked ? "" : " once you tick Anti-AFK"));
+        }
+        finally { spotButton.Enabled = true; }
+    }
+
     void NudgeAll()
     {
         if (AntiAfk.UserBusyNow()) { afkTimer.Interval = 30_000; return; } // try again shortly
@@ -352,7 +385,7 @@ public sealed class MainForm : Form
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) AntiAfk.Nudge(p.MainWindowHandle); // you're using that one: not idle, and a nudge would break a press-and-hold check
+                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) AntiAfk.Nudge(p.MainWindowHandle, afkSpot); // you're using that one: not idle, and a nudge would break a press-and-hold check
             }
             catch (Exception) { } // exited: the refresh drops it
         }

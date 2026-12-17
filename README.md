@@ -70,7 +70,7 @@ That's it. Read on for the details.
 | Part | What it does |
 |---|---|
 | **Game row** | Choose where the selected account goes: paste a link, or leave it empty for Roblox home. |
-| **Account row** | Add, remove, rejoin or close accounts, plus your own Roblox and the extra options. |
+| **Account row** | Add, remove, rejoin or close accounts, plus your own Roblox, Low CPU, Anti-AFK and its click spot. |
 | **Account list** | Every account, grouped into Running and Not running. |
 | **Favorites** | Games you saved. Double-click one to launch the selected account in it. |
 | **Bottom line** | What MeloBlox is doing, any error, and whether multi-launch is on. |
@@ -150,6 +150,7 @@ Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited t
 
 Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each of its windows, so games don't kick you for being idle.
 
+- **Click instead of Space:** click **Set click spot**, then within 5 seconds point your mouse at a harmless spot inside one of MeloBlox's Roblox windows (empty ground, not a buy or summon button). Every window gets clicked at that same relative spot. Click **Clear click spot** to go back to Space. The spot is forgotten when MeloBlox closes.
 - It waits while you're typing or moving the mouse, so it never interrupts you.
 - It only touches windows MeloBlox opened.
 - It never touches the window you have in front, so it can't break a "Press and hold" check.
