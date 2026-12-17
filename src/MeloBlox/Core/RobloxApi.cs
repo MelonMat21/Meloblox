@@ -9,6 +9,12 @@ public class SessionExpiredException() : Exception("Roblox session expired");
 public class RateLimitedException() : Exception("Roblox rate limit hit");
 /// <summary>Roblox wants the account to pass its "confirm you're human" check first; MeloBlox never solves it.</summary>
 public class ChallengeRequiredException() : Exception("Roblox security check required");
+/// <summary>Roblox said no; Reason is only Roblox's own short error text (never request data).</summary>
+public class RobloxRefusedException(int status, string? reason) : Exception($"Roblox refused ({status})")
+{
+    public int Status { get; } = status;
+    public string? Reason { get; } = reason;
+}
 
 public class RobloxApi(HttpMessageHandler? handler = null)
 {
@@ -36,14 +42,33 @@ public class RobloxApi(HttpMessageHandler? handler = null)
     async Task<HttpResponseMessage> PostAsync(Func<string?, HttpRequestMessage> make)
     {
         var resp = await _http.SendAsync(make(null));
-        if (resp.StatusCode == HttpStatusCode.Forbidden && resp.Headers.TryGetValues("x-csrf-token", out var v))
+        // the token can rotate between tries, so allow two refreshes
+        for (var i = 0; i < 2 && resp.StatusCode == HttpStatusCode.Forbidden && resp.Headers.TryGetValues("x-csrf-token", out var v); i++)
         {
             var token = v.First();
             resp.Dispose();
             resp = await _http.SendAsync(make(token));
         }
+        if (resp.StatusCode == HttpStatusCode.Forbidden && !resp.Headers.Contains("rblx-challenge-id"))
+        {
+            var reason = await ReasonAsync(resp);
+            resp.Dispose();
+            throw new RobloxRefusedException(403, reason);
+        }
         Check(resp);
         return resp;
+    }
+
+    // Roblox errors look like {"errors":[{"code":0,"message":"..."}]}; keep only that short message
+    static async Task<string?> ReasonAsync(HttpResponseMessage resp)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var msg = doc.RootElement.GetProperty("errors")[0].GetProperty("message").GetString();
+            return string.IsNullOrWhiteSpace(msg) ? null : msg.Length > 80 ? msg[..80] : msg;
+        }
+        catch (Exception) { return null; }
     }
 
     public async Task<(long Id, string Name, string DisplayName)> GetAuthenticatedUserAsync(string cookie)

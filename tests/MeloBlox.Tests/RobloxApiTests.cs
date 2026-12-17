@@ -49,6 +49,24 @@ public class RobloxApiTests
     }
 
     [Fact]
+    public async Task GetAuthTicket_403_ReportsRobloxReason()
+    {
+        HttpResponseMessage Refuse()
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.Forbidden)
+            { Content = new StringContent("{\"errors\":[{\"code\":0,\"message\":\"Token Validation Failed\"}]}") };
+            r.Headers.Add("x-csrf-token", "T");
+            return r;
+        }
+        var h = new FakeHandler(_ => Refuse());
+        var ex = await Assert.ThrowsAsync<RobloxRefusedException>(() => new RobloxApi(h).GetAuthTicketAsync("SECRETCOOKIE"));
+        Assert.Equal(403, ex.Status);
+        Assert.Equal("Token Validation Failed", ex.Reason);
+        Assert.Equal(3, h.Requests.Count); // first try + two token retries
+        Assert.DoesNotContain("SECRETCOOKIE", ex.Message);
+    }
+
+    [Fact]
     public async Task GetAuthTicket_401_ThrowsSessionExpired()
     {
         var h = new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));

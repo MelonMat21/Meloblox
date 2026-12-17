@@ -429,6 +429,7 @@ public sealed class MainForm : Form
                 SessionExpiredException => "Roblox didn't accept that login. Try again.",
                 RateLimitedException => "Roblox is rate-limiting. Wait a minute and try again.",
                 ChallengeRequiredException => "Roblox wants this account to confirm it's human. Sign in on roblox.com, finish the check there, then try again.",
+                RobloxRefusedException r => $"Roblox refused (error {r.Status}{(r.Reason != null ? ": " + r.Reason : "")}).",
                 HttpRequestException { StatusCode: { } code } => $"Roblox refused the request (error {(int)code}).",
                 HttpRequestException => "Couldn't reach Roblox. Check your connection and try again.",
                 _ => $"Something went wrong ({ex.GetType().Name}).",
@@ -462,6 +463,7 @@ public sealed class MainForm : Form
     {
         RateLimitedException => "Roblox is rate-limiting; wait a few seconds and try again",
         ChallengeRequiredException => "Roblox wants this account to confirm it's human. Click Add account, sign in to it again and finish the check, then launch.",
+        RobloxRefusedException r => $"Roblox refused the launch (error {r.Status}{(r.Reason != null ? ": " + r.Reason : "")}).",
         // a status code means Roblox answered but refused; no code means the network failed
         HttpRequestException { StatusCode: { } code } => $"Roblox refused the launch (error {(int)code}). Try again in a minute.",
         HttpRequestException => "Couldn't reach Roblox. Check your connection.",
