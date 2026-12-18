@@ -392,15 +392,18 @@ public sealed class MainForm : Form
         var log = logs.GetValueOrDefault(t.UserId);
         log?.ReadNew(); // its last lines
         Drop(t.UserId);
-        if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1)
+        if (log is { NoConnection: true } && log.State == Core.WindowState.Starting)
+            UpdateStatus($"{NameOf(t.UserId)}'s Roblox couldn't connect to Roblox's servers (network or DNS problem). Launch it again in a moment.");
+        else if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1)
             && (log is { Found: true } ? log.Refused : InstanceTracker.SignInRefused(t.StartedUtc, InstanceTracker.LogsDir)))
         {
-            var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "An account";
             refusedAtUtc[t.UserId] = DateTime.UtcNow;
-            UpdateStatus($"{name}'s Roblox was refused at sign-in (Authentication Failed). MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
+            UpdateStatus($"{NameOf(t.UserId)}'s Roblox was refused at sign-in (Authentication Failed). MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
         }
         else if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromSeconds(30)) handedOff[t.UserId] = (t.StartedUtc, t.GameName);
     }
+
+    string NameOf(long userId) => Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "An account";
 
     // Without this the account looks "Not running", gets launched again, and Roblox kicks its first window (error 276)
     async Task AdoptHandedOffAsync()
@@ -419,7 +422,11 @@ public sealed class MainForm : Form
                     if (Data.Accounts.Any(a => a.UserId == userId))
                         Track(new TrackedInstance(userId, w.Pid, launch.Game, w.StartedUtc), w.Log);
                 }
-                else if (DateTime.UtcNow - launch.LaunchedUtc > TimeSpan.FromSeconds(60)) handedOff.Remove(userId); // you closed it, or it never opened
+                else if (DateTime.UtcNow - launch.LaunchedUtc > TimeSpan.FromSeconds(60)) // you closed it, or it never opened
+                {
+                    handedOff.Remove(userId);
+                    UpdateStatus($"{NameOf(userId)}'s Roblox window closed or never opened. Launch it again.");
+                }
             }
         }
         catch (Exception) { } // a log or process vanished mid-look: the next second tries again

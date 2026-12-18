@@ -44,6 +44,12 @@ public class InstanceTrackerTests
                 File.SetCreationTimeUtc(f, started.AddSeconds(secondsAfter));
             }
             Log("1_Player_A_last.log", 7, "ok\nWebLogin authentication is failed and App is quitting\n");
+            Log("3_Player_C_last.log", 120, "Could not resolve host: auth.roblox.com\nWebLogin non-HTTP error\nWebLogin authentication is failed and App is quitting\n");
+            Assert.False(InstanceTracker.SignInRefused(started.AddSeconds(115), dir)); // no connection isn't a refusal
+            var offline = new WindowLog(started.AddSeconds(115), dir);
+            offline.ReadNew();
+            Assert.True(offline.NoConnection);
+            Assert.False(offline.Refused);
             Log("2_Player_B_last.log", 60, "RenderView destroyed[1] appExiting:true\n"); // closed normally
             Assert.True(InstanceTracker.SignInRefused(started, dir));
             Assert.False(InstanceTracker.SignInRefused(started.AddSeconds(53), dir));

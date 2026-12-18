@@ -27,6 +27,8 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0)
     public bool Found => path != null;
     /// <summary>Roblox refused this window's sign-in.</summary>
     public bool Refused { get; private set; }
+    /// <summary>The window couldn't reach Roblox to sign in (connection or DNS). Its log then also says the sign-in failed, but that's no refusal.</summary>
+    public bool NoConnection { get; private set; }
 
     // Two Roblox copies can start seconds apart (My Roblox, a tray copy), so the time alone can pick the other one's log
     string? Find()
@@ -79,7 +81,8 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0)
         }
         else if (line.Contains("\"feature\":\"challengeCompleted\"")) { if (State is WindowState.Verify or WindowState.VerifyFailed) State = beforeCheck; }
         else if (line.Contains("\"feature\":\"challengeInvalidated\"")) { if (State == WindowState.Verify) State = WindowState.VerifyFailed; }
-        else if (line.Contains("WebLogin authentication is failed")) Refused = true;
+        else if (line.Contains("WebLogin non-HTTP error")) NoConnection = true;
+        else if (line.Contains("WebLogin authentication is failed")) Refused = !NoConnection;
         else if (line.Contains("] returnToLuaApp: ")) State = WindowState.Home;
         else if (line.Contains("] launchUGCGame: ")) State = WindowState.Joining;
         return null;
@@ -168,7 +171,9 @@ public static class InstanceTracker
             return LogsFor(startedUtc, logsDir).Any(f =>
                 {
                     using var r = new StreamReader(new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-                    while (r.ReadLine() is { } line) if (line.Contains("WebLogin authentication is failed")) return true;
+                    while (r.ReadLine() is { } line)
+                        if (line.Contains("WebLogin non-HTTP error")) return false; // no connection: Roblox never answered
+                        else if (line.Contains("WebLogin authentication is failed")) return true;
                     return false;
                 });
         }

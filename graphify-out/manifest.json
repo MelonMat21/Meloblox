@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/InstanceTracker.cs": {
-    "mtime": 1797598338.984061,
-    "seen": 1797598553.235433,
-    "ast_hash": "59bbff8f4409369dd427cf19fa31a3e9",
+    "mtime": 1797598949.242656,
+    "seen": 1797598965.2120154,
+    "ast_hash": "4701057a18728bd5fdd2fac558d95b93",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/Launcher.cs": {
@@ -66,15 +66,15 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/UI/MainForm.cs": {
-    "mtime": 1797598530.0147614,
-    "seen": 1797598553.2354622,
-    "ast_hash": "df97599abccc2ae9f58f947bd9e07284",
+    "mtime": 1797598949.244164,
+    "seen": 1797598965.212038,
+    "ast_hash": "e21132f60c46855d44f64d1b57f6b2e6",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/InstanceTrackerTests.cs": {
-    "mtime": 1797598338.9947126,
-    "seen": 1797598553.2354712,
-    "ast_hash": "d64fd3db05708284cb0060f93cc4b32c",
+    "mtime": 1797598949.245177,
+    "seen": 1797598965.2120461,
+    "ast_hash": "12fd05df228d5619fbeb092cbdf28495",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/LauncherTests.cs": {
