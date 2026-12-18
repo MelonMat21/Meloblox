@@ -130,7 +130,11 @@ Select an account, then:
 
 Roblox keeps **one saved login per PC**, shared by every Roblox window. When a window hits a join error (such as *Error 529*) and you press Roblox's **Retry**, it can switch to whichever account signed in last.
 
-**Don't press Retry.** Instead, select the account in MeloBlox and click **Rejoin**. It closes only that account's window and opens it again with that account's own login, in the same game.
+The same can happen when you open several accounts on Roblox's home screen and pick the game there. To avoid it, save the game as a favorite and launch each account with it. MeloBlox shows **⚠ Wrong account** when a window joined as somebody else.
+
+Closing a Roblox window can also leave Roblox running in the tray by the clock. That copy belongs to no MeloBlox account and opens as the last one that signed in, which disconnects that account (*Error 276*). Right-click the tray icon and quit it.
+
+**Don't press Retry or Reconnect.** Instead, select the account in MeloBlox and click **Rejoin**. It closes only that account's window and opens it again with that account's own login, in the same game.
 
 ### End Roblox
 

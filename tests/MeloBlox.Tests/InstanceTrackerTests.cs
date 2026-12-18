@@ -51,4 +51,30 @@ public class InstanceTrackerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void JoinLog_ReportsEachNewJoinOnce_AndWaitsForWholeLines()
+    {
+        var dir = Directory.CreateTempSubdirectory("meloblox-logs-").FullName;
+        try
+        {
+            var started = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            var log = new JoinLog(started, dir);
+            Assert.Null(log.ReadNew()); // no log yet
+            var f = Path.Combine(dir, "1_Player_A_last.log");
+            static string Join(long user) => $"t [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:127, join_time:1.3, sid:x, clienttime:1.5, userid:{user}, \n";
+            File.WriteAllText(f, "start\n");
+            File.SetCreationTimeUtc(f, started.AddSeconds(3));
+            Assert.Null(log.ReadNew());
+            File.AppendAllText(f, Join(11));
+            Assert.Equal((11L, 127L), log.ReadNew());
+            Assert.Null(log.ReadNew());
+            var line = Join(22);
+            File.AppendAllText(f, line[..^5]);
+            Assert.Null(log.ReadNew());
+            File.AppendAllText(f, line[^5..]);
+            Assert.Equal((22L, 127L), log.ReadNew());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

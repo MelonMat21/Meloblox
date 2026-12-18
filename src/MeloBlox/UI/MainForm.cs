@@ -62,6 +62,9 @@ public sealed class MainForm : Form
     readonly SemaphoreSlim launchGate = new(1, 1);
     DateTime lastLaunchUtc = DateTime.MinValue;
     readonly Dictionary<long, LaunchTarget> lastTargets = new(); // what each account last launched into, for Rejoin
+    readonly Dictionary<long, JoinLog> joinLogs = new();
+    readonly HashSet<long> wrongAccount = new(); // accounts whose window joined a game as somebody else
+    DateTime lastJoinCheckUtc;
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     int launchSeq;
 
@@ -257,7 +260,7 @@ public sealed class MainForm : Form
         item.Group = running ? gRun : gNot;
         item.Text = $"{a.DisplayName} (@{a.Username})";
         var s = item.SubItems;
-        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running ? "● Running" : starting.Contains(a.UserId) ? "… Starting" : "Not running";
+        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? "● Running" : starting.Contains(a.UserId) ? "… Starting" : "Not running";
         s[2].Text = running ? t!.GameName : "";
         if (running && stats.TryGetValue(a.UserId, out var st))
         {
@@ -281,6 +284,8 @@ public sealed class MainForm : Form
     {
         if (tracked.TryGetValue(t.UserId, out var old)) cpuSamples.Remove(old.Pid);
         tracked[t.UserId] = t;
+        joinLogs[t.UserId] = new JoinLog(t.StartedUtc, InstanceTracker.LogsDir);
+        wrongAccount.Remove(t.UserId);
         RefreshLive();
     }
 
@@ -300,7 +305,29 @@ public sealed class MainForm : Form
     void Drop(long userId)
     {
         if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); lowCpuPids.Remove(t.Pid); }
-        stats.Remove(userId);
+        stats.Remove(userId); joinLogs.Remove(userId); wrongAccount.Remove(userId);
+    }
+
+    string GameLabel(long placeId) => Data.Favorites.FirstOrDefault(f => f.PlaceId == placeId)?.Name ?? $"Place {placeId}";
+
+    // Roblox windows share one saved login, so a home-screen window can join a game as the last account that signed in.
+    void CheckJoins()
+    {
+        if (DateTime.UtcNow - lastJoinCheckUtc < TimeSpan.FromSeconds(5)) return;
+        lastJoinCheckUtc = DateTime.UtcNow;
+        foreach (var (userId, log) in joinLogs)
+        {
+            if (log.ReadNew() is not { } join) continue;
+            if (lastTargets.GetValueOrDefault(userId, Launcher.Home) == Launcher.Home)
+            {
+                lastTargets[userId] = new LaunchTarget(join.PlaceId); // Rejoin goes straight into the game with this account's own ticket
+                tracked[userId] = tracked[userId] with { GameName = GameLabel(join.PlaceId) };
+            }
+            if (join.UserId == userId) { wrongAccount.Remove(userId); continue; }
+            if (!wrongAccount.Add(userId)) continue;
+            string Name(long id) => Data.Accounts.FirstOrDefault(a => a.UserId == id)?.DisplayName ?? "another account";
+            UpdateStatus($"{Name(userId)}'s window joined as {Name(join.UserId)}. Select {Name(userId)} and click Rejoin to fix it.");
+        }
     }
 
     void RefreshLive()
@@ -326,6 +353,7 @@ public sealed class MainForm : Form
             }
             catch (Exception) { WindowGone(t); } // gone or access denied
         }
+        CheckJoins();
         foreach (ListViewItem item in accountList.Items)
             if (item.Tag is Account a) ApplyRow(item, a);
         UpdateGroupHeaders();
@@ -666,7 +694,7 @@ public sealed class MainForm : Form
             if (started is { } su && pid is int pid2 && !tracked.Values.Any(t => t.Pid == pid2) && Data.Accounts.Any(x => x.UserId == account.UserId))
             {
                 var game = target == Launcher.Home ? "Roblox home"
-                    : Data.Favorites.FirstOrDefault(f => f.PlaceId == target.PlaceId)?.Name ?? $"Place {target.PlaceId}";
+                    : GameLabel(target.PlaceId);
                 Track(new TrackedInstance(account.UserId, pid2, game, su));
                 // Roblox keeps one saved login per PC: home-screen windows can fall back to the last account after an error
                 if (target == Launcher.Home && tracked.Count > 1)
