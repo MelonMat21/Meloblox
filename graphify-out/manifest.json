@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/UI/MainForm.cs": {
-    "mtime": 1797596359.7150846,
-    "seen": 1797596412.53919,
-    "ast_hash": "1c79b7308df9318153297b003a23f9f7",
+    "mtime": 1797597857.8064265,
+    "seen": 1797597885.48936,
+    "ast_hash": "23bb9776028dd15d0976c8e957168007",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/InstanceTrackerTests.cs": {

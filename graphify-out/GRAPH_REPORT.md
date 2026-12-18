@@ -1,7 +1,7 @@
 # Graph Report - MeloBlox  (2026-12-18)
 
 ## Corpus Check
-- 30 files · ~20,990 words
+- 30 files · ~21,030 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 1 file(s) not represented in the graph (top: (none) 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7cde9263`
+- Built from commit: `04ea5d31`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 

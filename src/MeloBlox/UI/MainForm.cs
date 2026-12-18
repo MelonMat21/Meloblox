@@ -747,9 +747,10 @@ public sealed class MainForm : Form
                 UpdateStatus($"Waiting {Math.Ceiling(wait.TotalSeconds)}s before launching {account.DisplayName} (avoids Roblox's human check)…");
                 await Task.Delay(wait);
             }
-            while (!IsDisposed && QueueHeldBy() is { } held)
+            // once held, wait for 10 calm seconds: after a cancelled check the next one shows up within a few
+            for (var calm = QueueHeldBy() == null ? 10 : 0; calm < 10 && !IsDisposed; calm++)
             {
-                UpdateStatus($"{account.DisplayName} is next. Waiting for {held}");
+                if (QueueHeldBy() is { } held) { calm = -1; UpdateStatus($"{account.DisplayName} is next. Waiting for {held}"); }
                 await Task.Delay(1000);
             }
             if (IsDisposed) return;
