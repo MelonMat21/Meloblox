@@ -138,7 +138,7 @@ Closing a Roblox window can also leave Roblox running in the tray by the clock. 
 
 ### Hide windows and watch their status
 
-Select an account and click **Hide** to take its Roblox window off your screen and taskbar, or click **Hide all**. The game keeps running. **Double-click the account** to show its window again. Closing MeloBlox shows every hidden window.
+Select an account and click **Hide** to take its Roblox window off your screen and taskbar, or click **Hide all**. The game keeps running. **Double-click the account** to show its window again. If the account was disconnected, failed a verification or joined as the wrong account, double-clicking rejoins it instead. Closing MeloBlox shows every hidden window.
 
 The **Status** column shows what each window is doing:
 
@@ -146,12 +146,14 @@ The **Status** column shows what each window is doing:
 |---|---|
 | ● In game / ● Roblox home / … Joining | Nothing to do |
 | ⚠ Verification needed | Roblox is asking you to prove you're human. Show the window and complete it yourself. |
-| ⚠ Verification failed | The check expired or failed. Show the window and try again. |
+| ⚠ Verification failed | The check expired or failed. Click **Rejoin**. |
 | ✖ Disconnected (AFK) | Kicked for being idle. Click **Rejoin**. |
 | ✖ Disconnected (error 276) | The same account joined from somewhere else. Click **Rejoin**. |
 | ⚠ Wrong account | The window joined as another account. Click **Rejoin**. |
 
-When a window disconnects or needs a verification, you also get a Windows notification. Click it to show that window. Anti-AFK shows a hidden window for a moment when it taps, and leaves windows with an open verification alone.
+When a window disconnects, needs a verification or joins as the wrong account, you also get a Windows notification. Click it to show that window, or to rejoin if that is what it needs.
+
+MeloBlox starts accounts **one at a time**. The next one waits until the last one has joined and no verification is open, so a new window never pops up on top of a check. Anti-AFK shows a hidden window for a moment when it taps, and leaves windows with an open verification alone.
 
 ### End Roblox
 

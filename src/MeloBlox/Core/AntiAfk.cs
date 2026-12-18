@@ -13,6 +13,7 @@ public static class AntiAfk
 
     public static bool UserBusyNow(uint thresholdMs = 5_000)
     {
+        if (GetAsyncKeyState(VK_LBUTTON) < 0) return true; // a long press-and-hold sends no new input, but you're there
         var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
         return GetLastInputInfo(ref info) && UserBusy(info.dwTime, (uint)Environment.TickCount, thresholdMs);
     }
@@ -104,7 +105,7 @@ public static class AntiAfk
     const int SW_RESTORE = 9, SW_MINIMIZE = 6;
     const uint GA_ROOT = 2, INPUT_MOUSE = 0, MOUSEEVENTF_LEFTDOWN = 0x2, MOUSEEVENTF_LEFTUP = 0x4;
     const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2;
-    const ushort VK_SPACE = 0x20, VK_MENU = 0x12;
+    const ushort VK_SPACE = 0x20, VK_MENU = 0x12, VK_LBUTTON = 0x01;
 
     [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
     [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -114,6 +115,7 @@ public static class AntiAfk
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);

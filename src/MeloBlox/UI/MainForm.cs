@@ -125,7 +125,7 @@ public sealed class MainForm : Form
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; b.Padding = new Padding(6, 2, 6, 2); b.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#444444"); }
         launchButton.BackColor = Accent; launchButton.FlatAppearance.BorderColor = Accent; // the main action
         tips.SetToolTip(linkBox, "Paste a Roblox game or server link. Leave it empty to open Roblox home, or the favorite you picked.");
-        tips.SetToolTip(launchButton, "Start the selected account. Double-clicking an account does the same, or brings its window to the front.");
+        tips.SetToolTip(launchButton, "Start the selected account. Double-clicking an account does the same, brings its window to the front, or rejoins it if it was disconnected.");
         tips.SetToolTip(serversButton, "Pick a specific server of the game in the link.");
         tips.SetToolTip(saveFavoriteButton, "Save the game in the link to Favorites on the right.");
         tips.SetToolTip(addButton, "Sign in to a Roblox account and add it to the list.");
@@ -163,7 +163,11 @@ public sealed class MainForm : Form
             foreach (var id in tracked.Keys.ToList()) SetHidden(id, hide);
             RefreshLive();
         };
-        notify.BalloonTipClicked += (_, _) => { SetHidden(notifyUser, false); BringToFront(notifyUser); RefreshLive(); };
+        notify.BalloonTipClicked += async (_, _) =>
+        {
+            if (NeedsRejoin(notifyUser) && Data.Accounts.FirstOrDefault(a => a.UserId == notifyUser) is { } a) { await RejoinAsync(a); return; }
+            SetHidden(notifyUser, false); BringToFront(notifyUser); RefreshLive();
+        };
 
         menu.Items.AddRange([launchItem, endItem, removeItem]);
         accountList.ContextMenuStrip = menu;
@@ -196,7 +200,7 @@ public sealed class MainForm : Form
         addButton.Click += async (_, _) => await AddAccountAsync();
         myRobloxButton.Click += (_, _) => OpenMyRoblox();
         removeButton.Click += (_, _) => RemoveSelected();
-        rejoinButton.Click += async (_, _) => await RejoinSelectedAsync();
+        rejoinButton.Click += async (_, _) => { if (SelectedAccount is { } a) await RejoinAsync(a); };
         endButton.Click += (_, _) => EndSelected();
         removeItem.Click += (_, _) => RemoveSelected();
 
@@ -206,7 +210,7 @@ public sealed class MainForm : Form
         homeItem.Click += async (_, _) => { if (SelectedAccount is { } a) await LaunchAsync(a, Launcher.Home); };
         menu.Items.Insert(1, homeItem);
         var rejoinItem = new ToolStripMenuItem("Rejoin (fixes wrong account after an error)");
-        rejoinItem.Click += async (_, _) => await RejoinSelectedAsync();
+        rejoinItem.Click += async (_, _) => { if (SelectedAccount is { } a) await RejoinAsync(a); };
         menu.Items.Insert(2, rejoinItem);
         accountList.Groups.AddRange([gRun, gNot]);
         refreshTimer.Tick += (_, _) => RefreshLive();
@@ -295,6 +299,22 @@ public sealed class MainForm : Form
             s[5].Text = $"{(int)up.TotalHours}:{up:mm\\:ss}";
         }
         else { s[3].Text = s[4].Text = s[5].Text = ""; }
+    }
+
+    // Roblox's own Reconnect/Retry signs in with the shared login, often as the wrong account, so these all need MeloBlox's Rejoin
+    bool NeedsRejoin(long userId) => tracked.ContainsKey(userId) && (wrongAccount.Contains(userId)
+        || logs.GetValueOrDefault(userId)?.State is Core.WindowState.Disconnected or Core.WindowState.VerifyFailed);
+
+    /// <summary>The account the next launch has to wait for, or null.</summary>
+    string? QueueHeldBy()
+    {
+        foreach (var t in tracked.Values)
+            if (logs.TryGetValue(t.UserId, out var log) && InstanceTracker.HoldsQueue(log.State, DateTime.UtcNow - t.StartedUtc))
+            {
+                var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "a window";
+                return log.State == Core.WindowState.Verify ? $"{name}'s verification: complete it and the next account starts by itself" : $"{name} to finish joining";
+            }
+        return null;
     }
 
     bool IsStarting(long userId) => starting.Contains(userId) || handedOff.ContainsKey(userId);
@@ -395,12 +415,12 @@ public sealed class MainForm : Form
     }
 
     // Only tells you: the check itself is yours to do, and no window opens by itself
-    void Alert(long userId)
+    void Alert(long userId, string what)
     {
         if (tracked.TryGetValue(userId, out var t) && t.Pid == AntiAfk.ForegroundPid()) return; // you're looking at it
         notifyUser = userId;
         notify.Visible = true;
-        notify.ShowBalloonTip(10_000, Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "MeloBlox", StateText(userId)[2..] + ". Click to show its window.", ToolTipIcon.Warning);
+        notify.ShowBalloonTip(10_000, Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "MeloBlox", what + (NeedsRejoin(userId) ? ". Click to rejoin. Don't use Roblox's Reconnect." : ". Click to show its window."), ToolTipIcon.Warning);
     }
 
     string GameLabel(long placeId) => Data.Favorites.FirstOrDefault(f => f.PlaceId == placeId)?.Name ?? $"Place {placeId}";
@@ -414,7 +434,7 @@ public sealed class MainForm : Form
         {
             var before = log.State;
             var read = log.ReadNew();
-            if (log.State != before && log.State is (Core.WindowState.Verify or Core.WindowState.VerifyFailed or Core.WindowState.Disconnected)) Alert(userId);
+            if (log.State != before && log.State is (Core.WindowState.Verify or Core.WindowState.VerifyFailed or Core.WindowState.Disconnected)) Alert(userId, StateText(userId)[2..]);
             if (read is not { } join) continue;
             if (lastTargets.GetValueOrDefault(userId, Launcher.Home) == Launcher.Home)
             {
@@ -424,7 +444,8 @@ public sealed class MainForm : Form
             if (join.UserId == userId) { wrongAccount.Remove(userId); continue; }
             if (!wrongAccount.Add(userId)) continue;
             string Name(long id) => Data.Accounts.FirstOrDefault(a => a.UserId == id)?.DisplayName ?? "another account";
-            UpdateStatus($"{Name(userId)}'s window joined as {Name(join.UserId)}. Select {Name(userId)} and click Rejoin to fix it.");
+            UpdateStatus($"{Name(userId)}'s window joined as {Name(join.UserId)}. Double-click {Name(userId)} to fix it.");
+            Alert(userId, $"Joined as {Name(join.UserId)}");
         }
     }
 
@@ -442,7 +463,7 @@ public sealed class MainForm : Form
             {
                 using var p = Process.GetProcessById(t.Pid);
                 if (p.HasExited || !IsSameProcess(p, t)) { WindowGone(t); continue; }
-                ApplyLowCpu(p, slot++, cores, p.Id == inFront);
+                ApplyLowCpu(p, slot++, cores, p.Id == inFront || logs.GetValueOrDefault(t.UserId)?.State is Core.WindowState.Joining or Core.WindowState.Verify or Core.WindowState.VerifyFailed);
                 var now = DateTime.UtcNow;
                 var cpu = p.TotalProcessorTime;
                 var pct = cpuSamples.TryGetValue(t.Pid, out var last)
@@ -463,9 +484,8 @@ public sealed class MainForm : Form
 
     /// <summary>After a join error, Roblox's Retry uses the PC's shared saved login (often another account).
     /// Rejoin closes this account's window and relaunches it with its own fresh login into the same game.</summary>
-    async Task RejoinSelectedAsync()
+    async Task RejoinAsync(Account a)
     {
-        if (SelectedAccount is not { } a) return;
         if (tracked.TryGetValue(a.UserId, out var t))
         {
             try
@@ -535,11 +555,11 @@ public sealed class MainForm : Form
     }
 
     // Low CPU: below-normal priority and 2 cores per window. Only MeloBlox-launched (tracked) windows are touched.
-    void ApplyLowCpu(Process p, int slot, int cores, bool inFront)
+    void ApplyLowCpu(Process p, int slot, int cores, bool fullSpeed)
     {
         try
         {
-            if (lowCpuBox.Checked && !inFront) // the window you're using runs at full speed (security checks fail when it lags)
+            if (lowCpuBox.Checked && !fullSpeed) // the window you're using, or one with a human check, runs at full speed (security checks fail when it lags)
             {
                 var mask = (IntPtr)InstanceTracker.LowCpuMask(slot, cores);
                 if (p.ProcessorAffinity != mask) p.ProcessorAffinity = mask;
@@ -577,6 +597,7 @@ public sealed class MainForm : Form
     async Task OpenOrLaunchSelectedAsync()
     {
         if (SelectedAccount is not { } a) return;
+        if (NeedsRejoin(a.UserId)) { await RejoinAsync(a); return; }
         SetHidden(a.UserId, false);
         if (BringToFront(a.UserId)) { RefreshLive(); return; }
         var target = LinkParser.Parse(linkBox.Text);
@@ -726,6 +747,12 @@ public sealed class MainForm : Form
                 UpdateStatus($"Waiting {Math.Ceiling(wait.TotalSeconds)}s before launching {account.DisplayName} (avoids Roblox's human check)…");
                 await Task.Delay(wait);
             }
+            while (!IsDisposed && QueueHeldBy() is { } held)
+            {
+                UpdateStatus($"{account.DisplayName} is next. Waiting for {held}");
+                await Task.Delay(1000);
+            }
+            if (IsDisposed) return;
             if (!Data.Accounts.Any(x => x.UserId == account.UserId)) return; // removed while queued
             // Without the lock, Roblox tells the window that's already open to quit when a new one starts: never launch over a running game
             if (SingletonLock.MultiLaunchSupported && !Lock.TryAcquire() && InstanceTracker.RobloxPids().Count > 0)

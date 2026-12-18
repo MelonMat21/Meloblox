@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/InstanceTracker.cs": {
-    "mtime": 1797592110.6168218,
-    "seen": 1797592156.149045,
-    "ast_hash": "5716528c82ed8fc1556ede0ed49fe934",
+    "mtime": 1797596359.7060406,
+    "seen": 1797596412.53914,
+    "ast_hash": "08e91e205ca73227b76f9c0d52c10dbd",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/Launcher.cs": {
@@ -66,15 +66,15 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/UI/MainForm.cs": {
-    "mtime": 1797592110.6213372,
-    "seen": 1797592156.149098,
-    "ast_hash": "38becb0852701f124cd47924f6eee0e6",
+    "mtime": 1797596359.7150846,
+    "seen": 1797596412.53919,
+    "ast_hash": "1c79b7308df9318153297b003a23f9f7",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/InstanceTrackerTests.cs": {
-    "mtime": 1797592110.6248152,
-    "seen": 1797592156.1491153,
-    "ast_hash": "3681d8a8d326cc2bc4c171de10fb9d2e",
+    "mtime": 1797596359.719596,
+    "seen": 1797596412.539203,
+    "ast_hash": "1f16c09d440d228d6145b94553f320c9",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/LauncherTests.cs": {
@@ -144,9 +144,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/AntiAfk.cs": {
-    "mtime": 1797589727.4523258,
-    "seen": 1797589847.6749778,
-    "ast_hash": "5c8580da6f40674b1bb171cef22e3810",
+    "mtime": 1797596359.709565,
+    "seen": 1797596412.539132,
+    "ast_hash": "31fc6488f4ef470c5b027ad0df1d4acd",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/AntiAfkTests.cs": {
@@ -174,9 +174,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797589787.8427496,
-    "seen": 1797589847.67506,
-    "ast_hash": "d249d291f786cd70780894e9db9d6be3",
+    "mtime": 1797596359.7185996,
+    "seen": 1797596412.5392337,
+    "ast_hash": "cbaa41e85e6d33a9547ab180edd6e118",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/WindowHider.cs": {

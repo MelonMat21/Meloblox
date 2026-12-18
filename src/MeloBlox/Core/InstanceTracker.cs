@@ -109,6 +109,11 @@ public static class InstanceTracker
     internal static IEnumerable<FileInfo> LogsFor(DateTime startedUtc, string logsDir) =>
         PlayerLogs(logsDir).Where(f => f.CreationTimeUtc >= startedUtc.AddSeconds(-2) && f.CreationTimeUtc <= startedUtc.AddSeconds(15));
 
+    /// <summary>True while the next launch should wait for this window: a new window pops up in front and would interrupt a human check.
+    /// A window that is still opening gets 90 seconds, so one that hangs can't block the queue.</summary>
+    public static bool HoldsQueue(WindowState state, TimeSpan age) =>
+        state == WindowState.Verify || state is WindowState.Starting or WindowState.Joining && age < TimeSpan.FromSeconds(90);
+
     static IEnumerable<FileInfo> PlayerLogs(string logsDir) =>
         new DirectoryInfo(logsDir).EnumerateFiles("*_Player_*.log").Where(f => !f.Name.Contains("CrashHandler"));
 

@@ -146,4 +146,17 @@ public class InstanceTrackerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Theory]
+    [InlineData(WindowState.Verify, 5, true)]
+    [InlineData(WindowState.Verify, 9999, true)] // also a check in the middle of a game
+    [InlineData(WindowState.Starting, 10, true)]
+    [InlineData(WindowState.Joining, 10, true)]
+    [InlineData(WindowState.Joining, 91, false)] // stuck: don't block the others
+    [InlineData(WindowState.InGame, 10, false)]
+    [InlineData(WindowState.Home, 10, false)]
+    [InlineData(WindowState.VerifyFailed, 10, false)]
+    [InlineData(WindowState.Disconnected, 10, false)]
+    public void HoldsQueue_WhileOpeningOrVerifying(WindowState state, int seconds, bool holds) =>
+        Assert.Equal(holds, InstanceTracker.HoldsQueue(state, TimeSpan.FromSeconds(seconds)));
 }
