@@ -21,4 +21,11 @@ public class AntiAfkTests
     }
 
     [Fact] public void Spot_OutsideWindow_IsNull() => Assert.Null(AntiAfk.SpotIn(new Rectangle(100, 100, 800, 600), new Point(50, 50)));
+
+    [Fact]
+    public void QuietNeeded_DropsOnceTheRoundIsLate()
+    {
+        Assert.Equal(5_000u, AntiAfk.QuietNeededMs(TimeSpan.FromMinutes(10)));
+        Assert.Equal(1_000u, AntiAfk.QuietNeededMs(TimeSpan.FromMinutes(18))); // Roblox kicks at 20
+    }
 }

@@ -73,6 +73,8 @@ public sealed class MainForm : Form
     DateTime lastLogCheckUtc;
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     readonly Dictionary<long, (DateTime LaunchedUtc, string Game)> handedOff = new(); // launches Roblox passed to its tray copy; waiting to find that window
+    bool adopting, nudging;
+    DateTime lastNudgeUtc;
     int launchSeq;
 
     internal MainForm(Store store, AppData data, bool readOnly, SingletonLock singleton)
@@ -116,9 +118,10 @@ public sealed class MainForm : Form
         {
             afkTimer.Interval = (int)AntiAfk.Interval.TotalMilliseconds;
             afkTimer.Enabled = antiAfkBox.Checked;
+            lastNudgeUtc = DateTime.UtcNow;
             UpdateStatus(antiAfkBox.Checked ? $"Anti-AFK on: every 10 min each window gets {AfkAction}" : "Anti-AFK off");
         };
-        afkTimer.Tick += (_, _) => NudgeAll();
+        afkTimer.Tick += async (_, _) => await NudgeAllAsync();
         spotButton.Click += async (_, _) => await PickSpotAsync();
         FormClosed += (_, _) => afkTimer.Dispose();
         foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, spotButton })
@@ -137,7 +140,7 @@ public sealed class MainForm : Form
         tips.SetToolTip(myRobloxButton, "Open Roblox with your own login, separate from the accounts here.");
         tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each. The window you're using always runs at full speed.");
         tips.SetToolTip(spotButton, "Choose a spot for Anti-AFK to click instead of tapping Space. Pick a harmless spot, not a buy or summon button.");
-        tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space (or click your chosen spot) in each window so games don't kick you for being idle. Waits while you're using the PC and never touches the window you have in front.");
+        tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space (or click your chosen spot) in each window so games don't kick you for being idle. Waits for a 5-second pause in your typing and mouse use (1 second if it's running late) and never touches the window you have in front.");
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
         Controls.Add(accountList); // fill first so docked edges are laid out around it
@@ -155,7 +158,11 @@ public sealed class MainForm : Form
         Controls.Add(statusLabel);
 
         WindowHider.ShowAll(); // windows left hidden by a crash
-        FormClosed += (_, _) => { WindowHider.ShowAll(); notify.Dispose(); };
+        FormClosed += (_, _) =>
+        {
+            WindowHider.ShowAll(); notify.Dispose();
+            foreach (var pid in lowCpuPids.ToList()) FullSpeed(pid); // the games keep running: don't leave them slowed down
+        };
         hideButton.Click += (_, _) => { if (SelectedAccount is { } a) { SetHidden(a.UserId, !hidden.ContainsKey(a.UserId)); RefreshLive(); } };
         hideAllButton.Click += (_, _) =>
         {
@@ -308,6 +315,7 @@ public sealed class MainForm : Form
     /// <summary>The account the next launch has to wait for, or null.</summary>
     string? QueueHeldBy()
     {
+        if (handedOff.Count > 0) return "the last window to show up";
         foreach (var t in tracked.Values)
             if (logs.TryGetValue(t.UserId, out var log) && InstanceTracker.HoldsQueue(log.State, DateTime.UtcNow - t.StartedUtc))
             {
@@ -372,7 +380,7 @@ public sealed class MainForm : Form
     {
         if (tracked.TryGetValue(t.UserId, out var old)) cpuSamples.Remove(old.Pid);
         tracked[t.UserId] = t;
-        logs[t.UserId] = log ?? new WindowLog(t.StartedUtc, InstanceTracker.LogsDir);
+        logs[t.UserId] = log ?? new WindowLog(t.StartedUtc, InstanceTracker.LogsDir, t.Pid);
         wrongAccount.Remove(t.UserId);
         RefreshLive();
     }
@@ -381,8 +389,11 @@ public sealed class MainForm : Form
     // If so, hold the account back: quick retries don't help.
     void WindowGone(TrackedInstance t)
     {
+        var log = logs.GetValueOrDefault(t.UserId);
+        log?.ReadNew(); // its last lines
         Drop(t.UserId);
-        if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1) && InstanceTracker.SignInRefused(t.StartedUtc, InstanceTracker.LogsDir))
+        if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1)
+            && (log is { Found: true } ? log.Refused : InstanceTracker.SignInRefused(t.StartedUtc, InstanceTracker.LogsDir)))
         {
             var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "An account";
             refusedAtUtc[t.UserId] = DateTime.UtcNow;
@@ -392,24 +403,32 @@ public sealed class MainForm : Form
     }
 
     // Without this the account looks "Not running", gets launched again, and Roblox kicks its first window (error 276)
-    void AdoptHandedOff()
+    async Task AdoptHandedOffAsync()
     {
-        foreach (var (userId, (launchedUtc, game)) in handedOff.ToList())
+        if (adopting || handedOff.Count == 0) return;
+        adopting = true;
+        try
         {
-            if (InstanceTracker.FindHandoff(launchedUtc, InstanceTracker.LogsDir) is { } log
-                && InstanceTracker.LogOwner(log.CreatedUtc, tracked.Values.Select(t => t.Pid).ToHashSet()) is { } owner)
+            foreach (var (userId, launch) in handedOff.ToList())
             {
-                handedOff.Remove(userId);
-                if (Data.Accounts.Any(a => a.UserId == userId))
-                    Track(new TrackedInstance(userId, owner.Pid, game, owner.StartedUtc), new WindowLog(log.Path, log.Pos));
+                var found = await Task.Run(() => InstanceTracker.FindHandoffWindow(launch.LaunchedUtc, InstanceTracker.LogsDir));
+                if (IsDisposed) return;
+                if (found is { } w && tracked.Values.All(t => t.Pid != w.Pid))
+                {
+                    handedOff.Remove(userId);
+                    if (Data.Accounts.Any(a => a.UserId == userId))
+                        Track(new TrackedInstance(userId, w.Pid, launch.Game, w.StartedUtc), w.Log);
+                }
+                else if (DateTime.UtcNow - launch.LaunchedUtc > TimeSpan.FromSeconds(60)) handedOff.Remove(userId); // you closed it, or it never opened
             }
-            else if (DateTime.UtcNow - launchedUtc > TimeSpan.FromSeconds(60)) handedOff.Remove(userId); // you closed it, or it never opened
         }
+        catch (Exception) { } // a log or process vanished mid-look: the next second tries again
+        finally { adopting = false; }
     }
 
     void Drop(long userId)
     {
-        if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); lowCpuPids.Remove(t.Pid); }
+        if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); if (lowCpuPids.Contains(t.Pid)) FullSpeed(t.Pid); }
         SetHidden(userId, false); // the account is removed but its window lives on: don't leave it invisible
         stats.Remove(userId); logs.Remove(userId); wrongAccount.Remove(userId);
     }
@@ -453,7 +472,7 @@ public sealed class MainForm : Form
     {
         FitSpacer();
         if (SingletonLock.MultiLaunchSupported && !Lock.Owned && Lock.TryAcquire()) UpdateStatus("Ready"); // the last early Roblox closed
-        AdoptHandedOff();
+        _ = AdoptHandedOffAsync();
         var cores = Environment.ProcessorCount;
         var slot = 0;
         var inFront = AntiAfk.ForegroundPid();
@@ -474,7 +493,7 @@ public sealed class MainForm : Form
             catch (Exception) { WindowGone(t); } // gone or access denied
         }
         CheckLogs();
-        foreach (var (id, w) in hidden.ToList()) if (!WindowHider.IsHidden(w)) SetHidden(id, false); // Roblox showed or replaced it
+        if (!nudging) foreach (var (id, w) in hidden.ToList()) if (!WindowHider.IsHidden(w)) SetHidden(id, false); // Roblox showed or replaced it
         foreach (ListViewItem item in accountList.Items)
             if (item.Tag is Account a) ApplyRow(item, a);
         UpdateGroupHeaders();
@@ -491,11 +510,14 @@ public sealed class MainForm : Form
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t)) { p.Kill(); p.WaitForExit(5000); } // PID-reuse guard: only our own window
+                var ours = IsSameProcess(p, t); // PID-reuse guard: only our own window
+                if (ours) p.Kill();
+                Drop(a.UserId); // before waiting: the refresh would take it for a window that closed by itself
+                RefreshLive();
+                if (ours) await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             }
-            catch (Exception) { } // already gone
-            Drop(a.UserId);
-            RefreshLive();
+            catch (Exception) { } // already gone, or slow to close
+            if (tracked.TryGetValue(a.UserId, out var now) && now.Pid == t.Pid) { Drop(a.UserId); RefreshLive(); }
         }
         await LaunchAsync(a, lastTargets.GetValueOrDefault(a.UserId, Launcher.Home));
     }
@@ -538,17 +560,27 @@ public sealed class MainForm : Form
         finally { spotButton.Enabled = true; }
     }
 
-    void NudgeAll()
+    async Task NudgeAllAsync()
     {
-        if (AntiAfk.UserBusyNow()) { afkTimer.Interval = 30_000; return; } // try again shortly
+        if (nudging) return;
+        var late = DateTime.UtcNow - lastNudgeUtc;
+        if (AntiAfk.UserBusyNow(AntiAfk.QuietNeededMs(late))) { afkTimer.Interval = 2_000; return; } // watch for the next pause
         afkTimer.Interval = (int)AntiAfk.Interval.TotalMilliseconds;
+        lastNudgeUtc = DateTime.UtcNow;
+        nudging = true;
+        try { await NudgeEachAsync(); }
+        finally { nudging = false; }
+    }
+
+    async Task NudgeEachAsync()
+    {
         foreach (var t in tracked.Values.ToList())
         {
             try
             {
                 if (logs.GetValueOrDefault(t.UserId)?.State is Core.WindowState.Verify or Core.WindowState.VerifyFailed) continue; // never send input to a human check
                 using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) AntiAfk.Nudge(WindowOf(t.UserId), afkSpot); // you're using that one: not idle, and a nudge would break a press-and-hold check
+                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) await AntiAfk.NudgeAsync(WindowOf(t.UserId), afkSpot); // you're using that one: not idle, and a nudge would break a press-and-hold check
             }
             catch (Exception) { } // exited: the refresh drops it
         }
@@ -566,13 +598,23 @@ public sealed class MainForm : Form
                 if (p.PriorityClass != ProcessPriorityClass.BelowNormal) p.PriorityClass = ProcessPriorityClass.BelowNormal;
                 lowCpuPids.Add(p.Id);
             }
-            else if (lowCpuPids.Remove(p.Id))
-            {
-                p.ProcessorAffinity = (IntPtr)(cores >= 64 ? -1L : (1L << cores) - 1);
-                p.PriorityClass = ProcessPriorityClass.Normal;
-            }
+            else if (lowCpuPids.Contains(p.Id)) FullSpeed(p.Id);
         }
         catch (Exception) { UpdateStatus("Windows didn't allow changing a Roblox window's CPU use"); }
+    }
+
+    /// <summary>Undoes Low CPU on one window.</summary>
+    void FullSpeed(int pid)
+    {
+        lowCpuPids.Remove(pid);
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            if (p.ProcessName != InstanceTracker.ProcessName) return; // Windows reused the id
+            p.ProcessorAffinity = (IntPtr)(Environment.ProcessorCount >= 64 ? -1L : (1L << Environment.ProcessorCount) - 1);
+            p.PriorityClass = ProcessPriorityClass.Normal;
+        }
+        catch (Exception) { } // exited
     }
 
     void EndSelected()
@@ -664,6 +706,7 @@ public sealed class MainForm : Form
                 RobloxRefusedException r => $"Roblox refused (error {r.Status}{(r.Reason != null ? ": " + r.Reason : "")}).",
                 HttpRequestException { StatusCode: { } code } => $"Roblox refused the request (error {(int)code}).",
                 HttpRequestException => "Couldn't reach Roblox. Check your connection and try again.",
+                TaskCanceledException => "Roblox didn't answer in time. Check your connection and try again.",
                 _ => $"Something went wrong ({ex.GetType().Name}).",
             };
             MessageBox.Show(this, "Could not add account. " + why, "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -754,7 +797,8 @@ public sealed class MainForm : Form
                 await Task.Delay(1000);
             }
             if (IsDisposed) return;
-            if (!Data.Accounts.Any(x => x.UserId == account.UserId)) return; // removed while queued
+            if (Data.Accounts.FirstOrDefault(x => x.UserId == account.UserId) is not { } current) return; // removed while queued
+            account = current; // you may have signed in to it again while it waited: use that login, not the old one
             // Without the lock, Roblox tells the window that's already open to quit when a new one starts: never launch over a running game
             if (SingletonLock.MultiLaunchSupported && !Lock.TryAcquire() && InstanceTracker.RobloxPids().Count > 0)
             {
@@ -788,12 +832,12 @@ public sealed class MainForm : Form
             var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), TrackerIdFor(account.UserId));
             var before = InstanceTracker.RobloxPids();
             var launchedAt = DateTime.Now;
-            Launcher.Launch(uri);
+            using var launched = Launcher.Launch(uri);
             lastLaunchUtc = DateTime.UtcNow;
             lastTargets[account.UserId] = target; // for Rejoin
             launchGate.Release(); released = true; // let the next queued launch start its wait
             UpdateStatus("Waiting for Roblox window…");
-            var pid = await InstanceTracker.WaitForNewPidAsync(before, TimeSpan.FromSeconds(20));
+            var pid = launched?.Id ?? await InstanceTracker.WaitForNewPidAsync(before, TimeSpan.FromSeconds(20));
             DateTime? started = null;
             if (pid is int pp)
             {

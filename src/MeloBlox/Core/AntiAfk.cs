@@ -11,6 +11,10 @@ public static class AntiAfk
     /// <summary>True when the person used mouse/keyboard within <paramref name="thresholdMs"/> (tick counts wrap).</summary>
     public static bool UserBusy(uint lastInputTick, uint nowTick, uint thresholdMs) => unchecked(nowTick - lastInputTick) < thresholdMs;
 
+    /// <summary>How long the PC must be untouched before a round. A round that is 7 minutes late takes any 1-second pause:
+    /// waiting for 5 while you play another window would let the rest be kicked at 20 minutes.</summary>
+    public static uint QuietNeededMs(TimeSpan sinceLastRound) => sinceLastRound > Interval + TimeSpan.FromMinutes(7) ? 1_000u : 5_000u;
+
     public static bool UserBusyNow(uint thresholdMs = 5_000)
     {
         if (GetAsyncKeyState(VK_LBUTTON) < 0) return true; // a long press-and-hold sends no new input, but you're there
@@ -53,7 +57,7 @@ public static class AntiAfk
     }
 
     /// <summary>Focuses <paramref name="window"/>, taps Space (or clicks <paramref name="spot"/>), then puts the previous window, mouse and minimized or hidden state back.</summary>
-    public static void Nudge(IntPtr window, PointF? spot = null)
+    public static async Task NudgeAsync(IntPtr window, PointF? spot = null)
     {
         if (window == IntPtr.Zero) return;
         var previous = GetForegroundWindow();
@@ -63,13 +67,13 @@ public static class AntiAfk
         if (wasMinimized) ShowWindow(window, SW_RESTORE);
         TapKey(VK_MENU); // Windows only lets a background app take focus right after a keypress
         SetForegroundWindow(window);
-        Thread.Sleep(150);
+        await Task.Delay(150);
         if (GetForegroundWindow() == window) // never type or click into some other app
         {
             if (spot is { } s) ClickAt(SpotToScreen(ClientOnScreen(window), s));
             else TapKey(VK_SPACE);
         }
-        Thread.Sleep(100);
+        await Task.Delay(100);
         if (wasMinimized) ShowWindow(window, SW_MINIMIZE);
         if (wasHidden) WindowHider.Hide(window);
         if (previous != IntPtr.Zero && previous != window) SetForegroundWindow(previous);

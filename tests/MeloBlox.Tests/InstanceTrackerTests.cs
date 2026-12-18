@@ -159,4 +159,35 @@ public class InstanceTrackerTests
     [InlineData(WindowState.Disconnected, 10, false)]
     public void HoldsQueue_WhileOpeningOrVerifying(WindowState state, int seconds, bool holds) =>
         Assert.Equal(holds, InstanceTracker.HoldsQueue(state, TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public async Task WindowLog_WithAProcess_IgnoresAnotherCopysLog()
+    {
+        var dir = Directory.CreateTempSubdirectory("meloblox-logs-").FullName;
+        try
+        {
+            var started = DateTime.UtcNow;
+            var other = Path.Combine(dir, "1_Player_A_last.log"); // e.g. a tray copy that started at the same moment
+            File.WriteAllText(other, "Report game_join_loadtime: placeid:5, join_time:1, userid:99, \n");
+            var log = new WindowLog(started, dir, Environment.ProcessId);
+            async Task<(long, long)?> Read()
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    if (log.ReadNew() is { } join) return join;
+                    if (log.Found) return null;
+                    await Task.Delay(50);
+                }
+                return null;
+            }
+            for (var i = 0; i < 20; i++) { Assert.Null(log.ReadNew()); await Task.Delay(50); }
+            Assert.False(log.Found);
+            using var mine = new FileStream(Path.Combine(dir, "2_Player_B_last.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            mine.Write("WebLogin authentication is failed\nReport game_join_loadtime: placeid:127, join_time:1, userid:11, \n"u8);
+            mine.Flush();
+            Assert.Equal((11L, 127L), await Read());
+            Assert.True(log.Refused);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

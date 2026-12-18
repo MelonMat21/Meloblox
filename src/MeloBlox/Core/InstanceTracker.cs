@@ -9,11 +9,12 @@ public record TrackedInstance(long UserId, int Pid, string GameName, DateTime St
 public enum WindowState { Starting, Home, Joining, InGame, Verify, VerifyFailed, Disconnected }
 
 /// <summary>Follows one Roblox window's log: what the window is doing, and which account joined which game.</summary>
-public sealed class WindowLog(DateTime startedUtc, string logsDir)
+public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0)
 {
     static readonly Regex Join = new(@"game_join_loadtime: placeid:(\d+),.*userid:(\d+)", RegexOptions.Compiled);
     static readonly Regex Kicked = new(@"setting replicator disconnect reason to (\d+)", RegexOptions.Compiled);
     string? path;
+    Task<string?>? finding;
     long pos;
     WindowState beforeCheck;
 
@@ -23,14 +24,30 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir)
     public WindowState State { get; private set; }
     /// <summary>Why it disconnected, in a few words.</summary>
     public string Reason { get; private set; } = "";
+    public bool Found => path != null;
+    /// <summary>Roblox refused this window's sign-in.</summary>
+    public bool Refused { get; private set; }
+
+    // Two Roblox copies can start seconds apart (My Roblox, a tray copy), so the time alone can pick the other one's log
+    string? Find()
+    {
+        var logs = InstanceTracker.LogsFor(startedUtc, logsDir, pid == 0 ? 15 : 60).OrderBy(f => f.CreationTimeUtc).Select(f => f.FullName).ToList();
+        if (pid == 0) return logs.FirstOrDefault();
+        return logs.FirstOrDefault(f => FileUsers.Pids(f).Contains(pid));
+    }
 
     /// <summary>Reads what was written since the last call; returns the newest join in it, or null.</summary>
     public (long UserId, long PlaceId)? ReadNew()
     {
         try
         {
-            path ??= InstanceTracker.LogsFor(startedUtc, logsDir).OrderBy(f => f.CreationTimeUtc).FirstOrDefault()?.FullName;
-            if (path == null) return null;
+            if (path == null)
+            {
+                if (pid == 0) path = Find();
+                else if (finding is not { IsCompleted: true }) finding ??= Task.Run(Find); // slow: the next call picks it up
+                else { path = finding.IsCompletedSuccessfully ? finding.Result : null; finding = null; }
+                if (path == null) return null;
+            }
             using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             s.Position = pos;
             using var copy = new MemoryStream();
@@ -62,6 +79,7 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir)
         }
         else if (line.Contains("\"feature\":\"challengeCompleted\"")) { if (State is WindowState.Verify or WindowState.VerifyFailed) State = beforeCheck; }
         else if (line.Contains("\"feature\":\"challengeInvalidated\"")) { if (State == WindowState.Verify) State = WindowState.VerifyFailed; }
+        else if (line.Contains("WebLogin authentication is failed")) Refused = true;
         else if (line.Contains("] returnToLuaApp: ")) State = WindowState.Home;
         else if (line.Contains("] launchUGCGame: ")) State = WindowState.Joining;
         return null;
@@ -106,8 +124,8 @@ public static class InstanceTracker
     public static string LogsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "logs");
 
     // the log appears a few seconds after the process; launches are 20s apart, so 15s can't reach the next window's log
-    internal static IEnumerable<FileInfo> LogsFor(DateTime startedUtc, string logsDir) =>
-        PlayerLogs(logsDir).Where(f => f.CreationTimeUtc >= startedUtc.AddSeconds(-2) && f.CreationTimeUtc <= startedUtc.AddSeconds(15));
+    internal static IEnumerable<FileInfo> LogsFor(DateTime startedUtc, string logsDir, int seconds = 15) =>
+        PlayerLogs(logsDir).Where(f => f.CreationTimeUtc >= startedUtc.AddSeconds(-2) && f.CreationTimeUtc <= startedUtc.AddSeconds(seconds));
 
     /// <summary>True while the next launch should wait for this window: a new window pops up in front and would interrupt a human check.
     /// A window that is still opening gets 90 seconds, so one that hangs can't block the queue.</summary>
@@ -119,7 +137,7 @@ public static class InstanceTracker
 
     /// <summary>When a Roblox copy sits in the tray, Roblox passes a launch to it and closes the new process. This finds the
     /// older window's log that took the sign-in of a launch made at <paramref name="launchedUtc"/>, and where in it that sign-in starts.</summary>
-    public static (string Path, long Pos, DateTime CreatedUtc)? FindHandoff(DateTime launchedUtc, string logsDir)
+    public static (string Path, long Pos)? FindHandoff(DateTime launchedUtc, string logsDir)
     {
         try
         {
@@ -134,26 +152,11 @@ public static class InstanceTracker
                 var line = text.LastIndexOf('\n', at) + 1;
                 if (DateTime.TryParse(text[line..at].Split(',')[0], System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AdjustToUniversal, out var when) && when >= launchedUtc)
-                    return (f.FullName, start + line, f.CreationTimeUtc);
+                    return (f.FullName, start + line);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // try again on the next check
         return null;
-    }
-
-    /// <summary>The Roblox process that created a log at <paramref name="logCreatedUtc"/>, skipping <paramref name="known"/> ones.</summary>
-    public static (int Pid, DateTime StartedUtc)? LogOwner(DateTime logCreatedUtc, IReadOnlySet<int> known)
-    {
-        (int Pid, DateTime StartedUtc)? best = null;
-        foreach (var p in Process.GetProcessesByName(ProcessName))
-            using (p)
-                try
-                {
-                    var st = p.StartTime.ToUniversalTime();
-                    if (!known.Contains(p.Id) && st <= logCreatedUtc && st >= logCreatedUtc.AddSeconds(-30) && (best == null || st > best.Value.StartedUtc)) best = (p.Id, st);
-                }
-                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // exited
-        return best;
     }
 
     /// <summary>True when Roblox's own log for the window started at <paramref name="startedUtc"/> says its sign-in was refused.
@@ -170,6 +173,20 @@ public static class InstanceTracker
                 });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // no readable log: don't blame the account
+    }
+
+    /// <summary>The Roblox window that took a launch made at <paramref name="launchedUtc"/>, with its log. Slow: run it off the UI thread.</summary>
+    public static (int Pid, DateTime StartedUtc, WindowLog Log)? FindHandoffWindow(DateTime launchedUtc, string logsDir)
+    {
+        if (FindHandoff(launchedUtc, logsDir) is not { } log) return null;
+        foreach (var pid in FileUsers.Pids(log.Path))
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                if (p.ProcessName == ProcessName) return (pid, p.StartTime.ToUniversalTime(), new WindowLog(log.Path, log.Pos));
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { } // exited
+        return null;
     }
 
     public static IReadOnlySet<int> RobloxPids()

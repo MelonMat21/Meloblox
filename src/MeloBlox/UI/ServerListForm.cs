@@ -103,6 +103,7 @@ public sealed class ServerListForm : Form
     {
         RateLimitedException => "Roblox is rate-limiting; wait a few seconds and try again",
         HttpRequestException => "Couldn't reach Roblox. Check your connection.",
+        TaskCanceledException => "Roblox didn't answer in time. Try again.",
         _ => "Something went wrong.",
     };
 }

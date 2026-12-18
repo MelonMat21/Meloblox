@@ -14,8 +14,8 @@ public static class Launcher
             return $"roblox-player:1+launchmode:app+gameinfo:{ticket}+launchtime:{launchTimeMs}+browsertrackerid:{browserTrackerId}+robloxLocale:en_us+gameLocale:en_us";
         var request = t.LinkCode != null ? "RequestPrivateGame" : t.JobId != null ? "RequestGameJob" : "RequestGame";
         var plu = $"https://www.roblox.com/Game/PlaceLauncher.ashx?request={request}&browserTrackerId={browserTrackerId}&placeId={t.PlaceId}&isPlayTogetherGame=false";
-        if (t.LinkCode != null) plu += "&linkCode=" + t.LinkCode;
-        else if (t.JobId != null) plu += "&gameId=" + t.JobId;
+        if (t.LinkCode != null) plu += "&linkCode=" + Uri.EscapeDataString(t.LinkCode);
+        else if (t.JobId != null) plu += "&gameId=" + Uri.EscapeDataString(t.JobId);
         return $"roblox-player:1+launchmode:play+gameinfo:{ticket}+launchtime:{launchTimeMs}+placelauncherurl:{HttpUtility.UrlEncode(plu)}+browsertrackerid:{browserTrackerId}+robloxLocale:en_us+gameLocale:en_us";
     }
 
@@ -23,7 +23,7 @@ public static class Launcher
     /// without it Roblox's "NoReload" check hands off to an already-open Roblox home window and exits.</summary>
     public static string MyRobloxUri(long launchTimeMs) => $"roblox-player:1+launchmode:app+launchtime:{launchTimeMs}";
 
-    public static void LaunchMyRoblox() => Launch(MyRobloxUri(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+    public static void LaunchMyRoblox() => Launch(MyRobloxUri(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))?.Dispose();
 
     /// <summary>Gap between MeloBlox launches: bursts of logins make Roblox show its "confirm you're human" check.</summary>
     public static readonly TimeSpan LaunchGap = TimeSpan.FromSeconds(20);
@@ -43,14 +43,16 @@ public static class Launcher
     public static long NewBrowserTrackerId() => Random.Shared.NextInt64(1_000_000_000, 1_000_000_000_000);
 
     // Start the registered Roblox player directly (what Windows' link handler runs); fall back to the shell if it isn't registered.
-    public static void Launch(string uri)
+    /// <returns>The Roblox process it started, or null when Windows' link handler did it.</returns>
+    public static Process? Launch(string uri)
     {
         using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"roblox-player\shell\open\command");
         var versions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "Versions");
         var exe = FindPlayer(ExeFromCommand(key?.GetValue("") as string), versions);
-        if (exe != null) Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri }, UseShellExecute = false });
-        else if (key == null) throw new FileNotFoundException("Roblox is not installed");
-        else Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+        if (exe != null) return Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri }, UseShellExecute = false });
+        if (key == null) throw new FileNotFoundException("Roblox is not installed");
+        Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
+        return null;
     }
 
     /// <summary>The registered player if it exists; else the newest installed RobloxPlayerBeta.exe
