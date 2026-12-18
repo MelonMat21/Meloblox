@@ -37,6 +37,27 @@ public static class InstanceTracker
         return mask;
     }
 
+    public static string LogsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "logs");
+
+    /// <summary>True when Roblox's own log for the window started at <paramref name="startedUtc"/> says its sign-in was refused.
+    /// A window can also close early because the user closed it, so closing early alone proves nothing.</summary>
+    public static bool SignInRefused(DateTime startedUtc, string logsDir)
+    {
+        try
+        {
+            // the log appears a few seconds after the process; launches are 20s apart, so 15s can't reach the next window's log
+            return new DirectoryInfo(logsDir).EnumerateFiles("*_Player_*.log")
+                .Where(f => f.CreationTimeUtc >= startedUtc.AddSeconds(-2) && f.CreationTimeUtc <= startedUtc.AddSeconds(15))
+                .Any(f =>
+                {
+                    using var r = new StreamReader(new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                    while (r.ReadLine() is { } line) if (line.Contains("WebLogin authentication is failed")) return true;
+                    return false;
+                });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // no readable log: don't blame the account
+    }
+
     public static IReadOnlySet<int> RobloxPids()
     {
         var procs = Process.GetProcessesByName(ProcessName);

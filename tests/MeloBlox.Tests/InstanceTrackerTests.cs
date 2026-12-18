@@ -29,4 +29,26 @@ public class InstanceTrackerTests
 
     [Fact] public void CpuPercent_Over100_ClampsTo100() =>
         Assert.Equal(100, InstanceTracker.CpuPercent(TimeSpan.Zero, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1), 4));
+
+    [Fact]
+    public void SignInRefused_OnlyWhenThatWindowsLogSaysSo()
+    {
+        var dir = Directory.CreateTempSubdirectory("meloblox-logs-").FullName;
+        try
+        {
+            var started = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            void Log(string name, int secondsAfter, string text)
+            {
+                var f = Path.Combine(dir, name);
+                File.WriteAllText(f, text);
+                File.SetCreationTimeUtc(f, started.AddSeconds(secondsAfter));
+            }
+            Log("1_Player_A_last.log", 7, "ok\nWebLogin authentication is failed and App is quitting\n");
+            Log("2_Player_B_last.log", 60, "RenderView destroyed[1] appExiting:true\n"); // closed normally
+            Assert.True(InstanceTracker.SignInRefused(started, dir));
+            Assert.False(InstanceTracker.SignInRefused(started.AddSeconds(53), dir));
+            Assert.False(InstanceTracker.SignInRefused(started, Path.Combine(dir, "missing")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

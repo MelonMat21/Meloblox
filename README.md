@@ -161,7 +161,7 @@ Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each o
 ## Troubleshooting
 
 **Only one Roblox window opens / "Close Roblox to enable multi-launch"**
-Roblox was already running when MeloBlox started. Close **all** Roblox windows (check the taskbar tray and Task Manager for *RobloxPlayerBeta*), then restart MeloBlox.
+Roblox was already running when MeloBlox started, so Roblox allows one window and each new one would close the last. MeloBlox won't launch in that state. Close **all** Roblox windows (check the taskbar tray and Task Manager for *RobloxPlayerBeta*). MeloBlox switches to **Multi-launch on** by itself within a second.
 
 **"Roblox isn't installed on this PC"**
 Install Roblox from [roblox.com/download](https://www.roblox.com/download), open it once, then try again.

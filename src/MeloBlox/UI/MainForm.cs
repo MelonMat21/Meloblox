@@ -284,16 +284,16 @@ public sealed class MainForm : Form
         RefreshLive();
     }
 
-    // A window that closes within a minute was almost always refused at sign-in ("Authentication Failed").
-    // Say so: quick retries make Roblox stricter.
+    // A window that closes within a minute may have been refused at sign-in ("Authentication Failed"); Roblox's log says which.
+    // If so, hold the account back: quick retries don't help.
     void WindowGone(TrackedInstance t)
     {
         Drop(t.UserId);
-        if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1))
+        if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1) && InstanceTracker.SignInRefused(t.StartedUtc, InstanceTracker.LogsDir))
         {
             var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "An account";
             refusedAtUtc[t.UserId] = DateTime.UtcNow;
-            UpdateStatus($"{name}'s Roblox closed right after opening, probably refused at sign-in. MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
+            UpdateStatus($"{name}'s Roblox was refused at sign-in (Authentication Failed). MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
         }
     }
 
@@ -306,6 +306,7 @@ public sealed class MainForm : Form
     void RefreshLive()
     {
         FitSpacer();
+        if (SingletonLock.MultiLaunchSupported && !Lock.Owned && Lock.TryAcquire()) UpdateStatus("Ready"); // the last early Roblox closed
         var cores = Environment.ProcessorCount;
         var slot = 0;
         var inFront = AntiAfk.ForegroundPid();
@@ -586,10 +587,10 @@ public sealed class MainForm : Form
 
     internal async Task LaunchAsync(Account account, LaunchTarget target)
     {
-        // retrying a refused account quickly makes Roblox's block last longer, so hold it back for a while
+        // quick retries of a refused account only add failed sign-ins, so hold it back for a while
         if (refusedAtUtc.TryGetValue(account.UserId, out var refused) && Launcher.CooldownLeft(refused, DateTime.UtcNow) is { } left && left > TimeSpan.Zero)
         {
-            UpdateStatus($"{account.DisplayName} was refused by Roblox at sign-in. Try again in {Math.Ceiling(left.TotalMinutes)} min: retrying sooner makes the block last longer.");
+            UpdateStatus($"{account.DisplayName} was refused by Roblox at sign-in. Try again in {Math.Ceiling(left.TotalMinutes)} min: retrying sooner doesn't help.");
             return;
         }
         // the same account in two windows makes games kick it ("save was updated from another server")
@@ -612,7 +613,15 @@ public sealed class MainForm : Form
                 await Task.Delay(wait);
             }
             if (!Data.Accounts.Any(x => x.UserId == account.UserId)) return; // removed while queued
-            if (SingletonLock.MultiLaunchSupported && !Lock.Owned) Lock.TryAcquire();
+            // Without the lock, Roblox tells the window that's already open to quit when a new one starts: never launch over a running game
+            if (SingletonLock.MultiLaunchSupported && !Lock.TryAcquire() && InstanceTracker.RobloxPids().Count > 0)
+            {
+                note = $"{account.DisplayName} not launched: close all Roblox windows first";
+                if (seq == launchSeq) // one message, not one per queued account
+                    MessageBox.Show(this, "Roblox was already open before MeloBlox, so Roblox allows only one window. Launching now would close the game that's running.\n\nClose every Roblox window (also check the tray by the clock), wait until MeloBlox says \"Multi-launch on\", then launch your accounts.",
+                        "Close Roblox first", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             string ticket;
             try
             {
