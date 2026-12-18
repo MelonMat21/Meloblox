@@ -12,6 +12,11 @@ public class AppData
 {
     public List<Account> Accounts { get; set; } = new();
     public List<Favorite> Favorites { get; set; } = new();
+    public bool LowCpu { get; set; }
+    public bool AntiAfk { get; set; }
+    public PointF? AfkSpot { get; set; }
+    /// <summary>The Roblox windows MeloBlox has open, so it finds them again after a restart.</summary>
+    public List<TrackedInstance> Windows { get; set; } = new();
 }
 
 public record ServerInfo(string JobId, int Playing, int MaxPlayers, int? Ping);

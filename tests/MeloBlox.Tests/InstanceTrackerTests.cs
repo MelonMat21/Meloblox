@@ -139,15 +139,15 @@ public class InstanceTrackerTests
             const string oldJoin = "Report game_join_loadtime: placeid:5, join_time:1, userid:99, \n";
             Log("1_Player_A_last.log", -19, SignIn("11:03:17.100")); // an earlier launch's own window
             Log("3_Player_C_last.log", 3, "WebPlay NoReload with Tray only!\n"); // the new process that handed off
-            Assert.Null(InstanceTracker.FindHandoff(launched, dir));
+            Assert.Empty(InstanceTracker.FindHandoffs(launched, dir));
 
             Log("2_Player_B_last.log", -15, "é tray\n" + oldJoin + SignIn("11:03:38.345"));
-            var hit = InstanceTracker.FindHandoff(launched, dir);
-            Assert.Equal("2_Player_B_last.log", Path.GetFileName(hit?.Path));
+            var hit = Assert.Single(InstanceTracker.FindHandoffs(launched, dir));
+            Assert.Equal("2_Player_B_last.log", Path.GetFileName(hit.Path));
 
-            var log = new WindowLog(hit!.Value.Path, hit.Value.Pos);
+            var log = new WindowLog(hit.Path, hit.Pos);
             Assert.Null(log.ReadNew()); // what the window did before the hand-off doesn't count
-            File.AppendAllText(hit.Value.Path, "Report game_join_loadtime: placeid:127, join_time:1, userid:11, \n");
+            File.AppendAllText(hit.Path, "Report game_join_loadtime: placeid:127, join_time:1, userid:11, \n");
             Assert.Equal((11L, 127L), log.ReadNew());
         }
         finally { Directory.Delete(dir, true); }

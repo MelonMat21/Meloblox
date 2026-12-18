@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace MeloBlox.Core;
 
-public record TrackedInstance(long UserId, int Pid, string GameName, DateTime StartedUtc);
+public record TrackedInstance(long UserId, int Pid, string GameName, DateTime StartedUtc, LaunchTarget? Target = null);
 
 public enum WindowState { Starting, Home, Joining, InGame, Verify, VerifyFailed, Disconnected }
 
@@ -138,13 +138,14 @@ public static class InstanceTracker
     static IEnumerable<FileInfo> PlayerLogs(string logsDir) =>
         new DirectoryInfo(logsDir).EnumerateFiles("*_Player_*.log").Where(f => !f.Name.Contains("CrashHandler"));
 
-    /// <summary>When a Roblox copy sits in the tray, Roblox passes a launch to it and closes the new process. This finds the
-    /// older window's log that took the sign-in of a launch made at <paramref name="launchedUtc"/>, and where in it that sign-in starts.</summary>
-    public static (string Path, long Pos)? FindHandoff(DateTime launchedUtc, string logsDir)
+    /// <summary>When a Roblox copy sits in the tray, Roblox passes a launch to it and closes the new process; an update also replaces
+    /// the process. This finds the logs with a sign-in since <paramref name="launchedUtc"/>, and where in them it starts.</summary>
+    public static List<(string Path, long Pos)> FindHandoffs(DateTime launchedUtc, string logsDir)
     {
+        var found = new List<(string, long)>();
         try
         {
-            foreach (var f in PlayerLogs(logsDir).Where(f => f.CreationTimeUtc < launchedUtc))
+            foreach (var f in PlayerLogs(logsDir).OrderByDescending(f => f.CreationTimeUtc))
             {
                 using var s = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var start = s.Position = Math.Max(0, s.Length - 512 * 1024); // the sign-in is seconds old, so near the end
@@ -155,11 +156,11 @@ public static class InstanceTracker
                 var line = text.LastIndexOf('\n', at) + 1;
                 if (DateTime.TryParse(text[line..at].Split(',')[0], System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AdjustToUniversal, out var when) && when >= launchedUtc)
-                    return (f.FullName, start + line);
+                    found.Add((f.FullName, start + line));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // try again on the next check
-        return null;
+        return found;
     }
 
     /// <summary>True when Roblox's own log for the window started at <paramref name="startedUtc"/> says its sign-in was refused.
@@ -180,11 +181,11 @@ public static class InstanceTracker
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // no readable log: don't blame the account
     }
 
-    /// <summary>The Roblox window that took a launch made at <paramref name="launchedUtc"/>, with its log. Slow: run it off the UI thread.</summary>
-    public static (int Pid, DateTime StartedUtc, WindowLog Log)? FindHandoffWindow(DateTime launchedUtc, string logsDir)
+    /// <summary>The Roblox window that took a launch made at <paramref name="launchedUtc"/>, with its log; never one of <paramref name="known"/>. Slow: run it off the UI thread.</summary>
+    public static (int Pid, DateTime StartedUtc, WindowLog Log)? FindHandoffWindow(DateTime launchedUtc, string logsDir, IReadOnlySet<int> known)
     {
-        if (FindHandoff(launchedUtc, logsDir) is not { } log) return null;
-        foreach (var pid in FileUsers.Pids(log.Path))
+        foreach (var log in FindHandoffs(launchedUtc, logsDir))
+        foreach (var pid in FileUsers.Pids(log.Path).Where(p => !known.Contains(p)))
             try
             {
                 using var p = Process.GetProcessById(pid);

@@ -47,7 +47,7 @@ public sealed class MainForm : Form
     readonly HashSet<int> lowCpuPids = new(); // windows we limited, so turning it off restores only those
     readonly CheckBox antiAfkBox = new() { Text = "Anti-AFK", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
     readonly Button spotButton = new() { Text = "Set click spot", AutoSize = true };
-    PointF? afkSpot; // where Anti-AFK clicks, as a fraction of the window; null = tap Space. Kept until MeloBlox closes.
+    PointF? afkSpot; // where Anti-AFK clicks, as a fraction of the window; null = tap Space
     readonly System.Windows.Forms.Timer afkTimer = new() { Interval = (int)AntiAfk.Interval.TotalMilliseconds };
     readonly ListView accountList = new()
     {
@@ -73,7 +73,8 @@ public sealed class MainForm : Form
     DateTime lastLogCheckUtc;
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     readonly Dictionary<long, (DateTime LaunchedUtc, string Game)> handedOff = new(); // launches Roblox passed to its tray copy; waiting to find that window
-    bool adopting, nudging;
+    bool adopting, nudging, cpuDenied;
+    readonly HashSet<long> retried = new(); // launched a second time by itself after a connection problem
     DateTime lastNudgeUtc;
     int launchSeq;
 
@@ -113,12 +114,13 @@ public sealed class MainForm : Form
         var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, lowCpuBox, antiAfkBox, spotButton);
         accountRow.Padding = new Padding(8, 2, 8, 8);
         linkBox.Margin = new Padding(3, 6, 3, 3);
-        lowCpuBox.CheckedChanged += (_, _) => RefreshLive();
+        lowCpuBox.CheckedChanged += (_, _) => { Data.LowCpu = lowCpuBox.Checked; Save(tell: false); RefreshLive(); };
         antiAfkBox.CheckedChanged += (_, _) =>
         {
             afkTimer.Interval = (int)AntiAfk.Interval.TotalMilliseconds;
             afkTimer.Enabled = antiAfkBox.Checked;
             lastNudgeUtc = DateTime.UtcNow;
+            Data.AntiAfk = antiAfkBox.Checked; Save(tell: false);
             UpdateStatus(antiAfkBox.Checked ? $"Anti-AFK on: every 10 min each window gets {AfkAction}" : "Anti-AFK off");
         };
         afkTimer.Tick += async (_, _) => await NudgeAllAsync();
@@ -227,7 +229,12 @@ public sealed class MainForm : Form
         UpdateEnabled();
         RefreshAccountRows();
         RefreshFavorites();
-        UpdateStatus(Data.Accounts.Count == 0 ? "Start here: click Add account and sign in to a Roblox account" : "Select an account, then Launch (or double-click it)");
+        PickUpOpenWindows();
+        afkSpot = Data.AfkSpot;
+        if (afkSpot != null) spotButton.Text = "Clear click spot";
+        lowCpuBox.Checked = Data.LowCpu;
+        antiAfkBox.Checked = Data.AntiAfk;
+        UpdateStatus(tracked.Count > 0 ? $"Found {tracked.Count} Roblox window(s) from before" : Data.Accounts.Count == 0 ? "Start here: click Add account and sign in to a Roblox account" : "Select an account, then Launch (or double-click it)");
     }
 
     bool fitting;
@@ -382,7 +389,28 @@ public sealed class MainForm : Form
         tracked[t.UserId] = t;
         logs[t.UserId] = log ?? new WindowLog(t.StartedUtc, InstanceTracker.LogsDir, t.Pid);
         wrongAccount.Remove(t.UserId);
+        RememberWindows();
         RefreshLive();
+    }
+
+    void RememberWindows() { Data.Windows = tracked.Values.ToList(); Save(tell: false); }
+
+    // After a restart (or crash) the windows MeloBlox opened are still running: follow them again
+    void PickUpOpenWindows()
+    {
+        foreach (var t in Data.Windows.ToList())
+        {
+            try
+            {
+                using var p = Process.GetProcessById(t.Pid);
+                if (!IsSameProcess(p, t) || Data.Accounts.All(a => a.UserId != t.UserId)) continue;
+            }
+            catch (Exception) { continue; } // closed meanwhile
+            if (t.Target is { } target) lastTargets[t.UserId] = target;
+            lowCpuPids.Add(t.Pid); // a crash can leave it slowed down; the refresh puts it right
+            Track(t);
+        }
+        if (Data.Windows.Count != tracked.Count) RememberWindows();
     }
 
     // A window that closes within a minute may have been refused at sign-in ("Authentication Failed"); Roblox's log says which.
@@ -393,7 +421,11 @@ public sealed class MainForm : Form
         log?.ReadNew(); // its last lines
         Drop(t.UserId);
         if (log is { NoConnection: true } && log.State == Core.WindowState.Starting)
-            UpdateStatus($"{NameOf(t.UserId)}'s Roblox couldn't connect to Roblox's servers (network or DNS problem). Launch it again in a moment.");
+        {
+            if (retried.Add(t.UserId) && Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId) is { } again)
+                _ = LaunchAsync(again, lastTargets.GetValueOrDefault(t.UserId, Launcher.Home)); // once; it waits its turn like any launch
+            else UpdateStatus($"{NameOf(t.UserId)}'s Roblox couldn't connect to Roblox's servers (network or DNS problem). Check your internet, then launch it again.");
+        }
         else if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1)
             && (log is { Found: true } ? log.Refused : InstanceTracker.SignInRefused(t.StartedUtc, InstanceTracker.LogsDir)))
         {
@@ -414,13 +446,14 @@ public sealed class MainForm : Form
         {
             foreach (var (userId, launch) in handedOff.ToList())
             {
-                var found = await Task.Run(() => InstanceTracker.FindHandoffWindow(launch.LaunchedUtc, InstanceTracker.LogsDir));
+                var known = tracked.Values.Select(t => t.Pid).ToHashSet();
+                var found = await Task.Run(() => InstanceTracker.FindHandoffWindow(launch.LaunchedUtc, InstanceTracker.LogsDir, known));
                 if (IsDisposed) return;
                 if (found is { } w && tracked.Values.All(t => t.Pid != w.Pid))
                 {
                     handedOff.Remove(userId);
                     if (Data.Accounts.Any(a => a.UserId == userId))
-                        Track(new TrackedInstance(userId, w.Pid, launch.Game, w.StartedUtc), w.Log);
+                        Track(new TrackedInstance(userId, w.Pid, launch.Game, w.StartedUtc, lastTargets.GetValueOrDefault(userId)), w.Log);
                 }
                 else if (DateTime.UtcNow - launch.LaunchedUtc > TimeSpan.FromSeconds(60)) // you closed it, or it never opened
                 {
@@ -438,6 +471,7 @@ public sealed class MainForm : Form
         if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); if (lowCpuPids.Contains(t.Pid)) FullSpeed(t.Pid); }
         SetHidden(userId, false); // the account is removed but its window lives on: don't leave it invisible
         stats.Remove(userId); logs.Remove(userId); wrongAccount.Remove(userId);
+        if (t != null) RememberWindows();
     }
 
     // Only tells you: the check itself is yours to do, and no window opens by itself
@@ -460,6 +494,7 @@ public sealed class MainForm : Form
         {
             var before = log.State;
             var read = log.ReadNew();
+            if (log.State != Core.WindowState.Starting) retried.Remove(userId); // it got in
             if (log.State != before && log.State is (Core.WindowState.Verify or Core.WindowState.VerifyFailed or Core.WindowState.Disconnected)) Alert(userId, StateText(userId)[2..]);
             if (read is not { } join) continue;
             if (lastTargets.GetValueOrDefault(userId, Launcher.Home) == Launcher.Home)
@@ -545,7 +580,7 @@ public sealed class MainForm : Form
     {
         if (afkSpot != null)
         {
-            afkSpot = null; spotButton.Text = "Set click spot";
+            afkSpot = Data.AfkSpot = null; Save(tell: false); spotButton.Text = "Set click spot";
             UpdateStatus("Anti-AFK will tap Space again");
             return;
         }
@@ -561,6 +596,7 @@ public sealed class MainForm : Form
             if (!tracked.Values.Any(t => t.Pid == pid)) { UpdateStatus("That wasn't a Roblox window MeloBlox opened. Click Set click spot and try again."); return; }
             afkSpot = AntiAfk.SpotIn(AntiAfk.ClientOnScreen(window), cursor);
             if (afkSpot == null) { UpdateStatus("Point inside the game area, not the title bar. Try again."); return; }
+            Data.AfkSpot = afkSpot; Save(tell: false);
             spotButton.Text = "Clear click spot";
             UpdateStatus("Spot saved. Anti-AFK will click it in every window every 10 minutes" + (antiAfkBox.Checked ? "" : " once you tick Anti-AFK"));
         }
@@ -607,7 +643,7 @@ public sealed class MainForm : Form
             }
             else if (lowCpuPids.Contains(p.Id)) FullSpeed(p.Id);
         }
-        catch (Exception) { UpdateStatus("Windows didn't allow changing a Roblox window's CPU use"); }
+        catch (Exception) { if (!cpuDenied) UpdateStatus("Windows didn't allow changing a Roblox window's CPU use"); cpuDenied = true; } // say it once
     }
 
     /// <summary>Undoes Low CPU on one window.</summary>
@@ -672,13 +708,13 @@ public sealed class MainForm : Form
     }
 
     /// <summary>The only place that writes the store. False when read-only or the write failed.</summary>
-    internal bool Save()
+    internal bool Save(bool tell = true)
     {
         if (ReadOnly) return false;
         try { Store.Save(Data); return true; }
         catch (Exception)
         {
-            MessageBox.Show(this, "Could not save your data file. Your change was not kept.", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (tell) MessageBox.Show(this, "Could not save your data file. Your change was not kept.", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -859,7 +895,7 @@ public sealed class MainForm : Form
             var game = target == Launcher.Home ? "Roblox home" : GameLabel(target.PlaceId);
             if (started is { } su && pid is int pid2 && !tracked.Values.Any(t => t.Pid == pid2) && Data.Accounts.Any(x => x.UserId == account.UserId))
             {
-                Track(new TrackedInstance(account.UserId, pid2, game, su));
+                Track(new TrackedInstance(account.UserId, pid2, game, su, target));
                 // Roblox keeps one saved login per PC: home-screen windows can fall back to the last account after an error
                 if (target == Launcher.Home && tracked.Count > 1)
                     note = "Tip: with several accounts, pick the game in MeloBlox (link or favorite) so each window keeps its own account";

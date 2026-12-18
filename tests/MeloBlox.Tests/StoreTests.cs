@@ -1,3 +1,4 @@
+using System.Drawing;
 using MeloBlox.Core;
 
 namespace MeloBlox.Tests;
@@ -34,6 +35,22 @@ public sealed class StoreTests : IDisposable
         var loaded = store.Load();
         Assert.Equal(data.Accounts, loaded.Accounts);
         Assert.Equal(data.Favorites, loaded.Favorites);
+    }
+
+    [Fact]
+    public void SettingsAndOpenWindows_AreKept()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("meloblox-store-").FullName, "data.json");
+        try
+        {
+            var window = new TrackedInstance(1, 42, "Game", new DateTime(2026, 1, 1, 12, 0, 0, 123, DateTimeKind.Utc), new LaunchTarget(5, LinkCode: "x"));
+            new Store(path).Save(new AppData { LowCpu = true, AntiAfk = true, AfkSpot = new PointF(0.25f, 0.5f), Windows = { window } });
+            var back = new Store(path).Load();
+            Assert.True(back.LowCpu && back.AntiAfk);
+            Assert.Equal(new PointF(0.25f, 0.5f), back.AfkSpot);
+            Assert.Equal(window, Assert.Single(back.Windows));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
     }
 
     [Fact]

@@ -173,8 +173,9 @@ Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited t
 
 Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each of its windows, so games don't kick you for being idle.
 
-- **Click instead of Space:** click **Set click spot**, then within 5 seconds point your mouse at a harmless spot inside one of MeloBlox's Roblox windows (empty ground, not a buy or summon button). Every window gets clicked at that same relative spot. Click **Clear click spot** to go back to Space. The spot is forgotten when MeloBlox closes.
-- It waits while you're typing or moving the mouse, so it never interrupts you.
+- **Click instead of Space:** click **Set click spot**, then within 5 seconds point your mouse at a harmless spot inside one of MeloBlox's Roblox windows (empty ground, not a buy or summon button). Every window gets clicked at that same relative spot. Click **Clear click spot** to go back to Space.
+- It waits for a 5-second pause in your typing and mouse use. If it's running late, a 1-second pause is enough, so your other accounts aren't kicked while you play one.
+- MeloBlox remembers Low CPU, Anti-AFK and the click spot for next time.
 - It only touches windows MeloBlox opened.
 - It never touches the window you have in front, so it can't break a "Press and hold" check.
 - Use it sparingly. Long, constant idling across many accounts is the kind of pattern Roblox may flag.
@@ -208,7 +209,10 @@ Too many requests in a short time. Wait a minute and try again.
 See [Rejoin](#rejoin-wrong-account-after-an-error).
 
 **An account shows "Not running" but its window is open**
-MeloBlox doesn't remember windows after it's closed and reopened. Close that Roblox window yourself, then launch the account from MeloBlox again.
+MeloBlox picks its own windows up again after a restart, but not one you opened yourself or one Roblox moved to a new process. Close that Roblox window, then launch the account from MeloBlox again.
+
+**"Couldn't connect to Roblox's servers (network or DNS problem)"**
+Your internet dropped out for a moment while the window was signing in. MeloBlox launches it once more by itself. If it keeps happening, restart your router.
 
 **"MeloBlox is already open"**
 It's already running. Check the taskbar.
@@ -243,5 +247,4 @@ powershell -File packaging\publish.ps1        # build dist\MeloBlox.zip (self-co
 | `src/MeloBlox/Core` | Roblox API calls, launching, multi-launch lock, encrypted storage, CPU and Anti-AFK helpers |
 | `src/MeloBlox/UI` | The main window, login window and server list |
 | `tests/MeloBlox.Tests` | Unit tests (xUnit) |
-| `tools/LaunchCheck` | Small tool that checks whether multi-launch works on a PC |
 | `packaging` | Build script and the `README.txt` that ships in the zip |
