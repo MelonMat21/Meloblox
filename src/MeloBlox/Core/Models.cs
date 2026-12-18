@@ -15,6 +15,8 @@ public class AppData
     public bool LowCpu { get; set; }
     public bool AntiAfk { get; set; }
     public PointF? AfkSpot { get; set; }
+    /// <summary>The game the spot was picked in; in any other game it could be a buy button.</summary>
+    public long AfkSpotPlace { get; set; }
     /// <summary>The Roblox windows MeloBlox has open, so it finds them again after a restart.</summary>
     public List<TrackedInstance> Windows { get; set; } = new();
 }

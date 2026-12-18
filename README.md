@@ -110,7 +110,7 @@ Select an account, then:
 | Join a game you saved | Double-click it in **Favorites**. |
 | Bring a running window to the front | Double-click the account. |
 
-**Launch queue:** launches are spaced **20 seconds apart** so Roblox doesn't ask you to prove you're human. You can click several accounts quickly. Each waits its turn, and the bottom line shows the countdown.
+**Launch queue:** launches are spaced **20 seconds apart** so Roblox doesn't ask you to prove you're human. You can click several accounts quickly. Each waits its turn (**… Queued**), and the bottom line shows the countdown. To take one out of the queue, select it and click **Cancel launch**.
 
 **One window per account:** the same account can't run in two windows, because games kick you for that ("save was updated from another server"). MeloBlox stops you from doing it by accident.
 
@@ -173,7 +173,7 @@ Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited t
 
 Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each of its windows, so games don't kick you for being idle.
 
-- **Click instead of Space:** click **Set click spot**, then within 5 seconds point your mouse at a harmless spot inside one of MeloBlox's Roblox windows (empty ground, not a buy or summon button). Every window gets clicked at that same relative spot. Click **Clear click spot** to go back to Space.
+- **Click instead of Space:** click **Set click spot**, then within 5 seconds point your mouse at a harmless spot inside one of MeloBlox's Roblox windows (empty ground, not a buy or summon button). Every window in that same game gets clicked at that relative spot; windows in other games get a Space tap. Click **Clear click spot** to go back to Space.
 - It waits for a 5-second pause in your typing and mouse use. If it's running late, a 1-second pause is enough, so your other accounts aren't kicked while you play one.
 - MeloBlox remembers Low CPU, Anti-AFK and the click spot for next time.
 - It only touches windows MeloBlox opened.

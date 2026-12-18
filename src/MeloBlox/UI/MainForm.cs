@@ -71,6 +71,7 @@ public sealed class MainForm : Form
     readonly Dictionary<long, WindowLog> logs = new();
     readonly HashSet<long> wrongAccount = new(); // accounts whose window joined a game as somebody else
     DateTime lastLogCheckUtc;
+    readonly Dictionary<long, CancellationTokenSource> queued = new(); // launches still waiting their turn: these can be cancelled
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     readonly Dictionary<long, (DateTime LaunchedUtc, string Game)> handedOff = new(); // launches Roblox passed to its tray copy; waiting to find that window
     bool adopting, nudging, cpuDenied;
@@ -230,7 +231,7 @@ public sealed class MainForm : Form
         RefreshAccountRows();
         RefreshFavorites();
         PickUpOpenWindows();
-        afkSpot = Data.AfkSpot;
+        afkSpot = Data.AfkSpotPlace > 0 ? Data.AfkSpot : null;
         if (afkSpot != null) spotButton.Text = "Clear click spot";
         lowCpuBox.Checked = Data.LowCpu;
         antiAfkBox.Checked = Data.AntiAfk;
@@ -266,9 +267,12 @@ public sealed class MainForm : Form
         addButton.Enabled = !ReadOnly;
         removeButton.Enabled = removeItem.Enabled = !ReadOnly && SelectedAccount != null;
         var sel = SelectedAccount;
-        endItem.Enabled = endButton.Enabled = sel != null && tracked.ContainsKey(sel.UserId);
+        var running = sel != null && tracked.ContainsKey(sel.UserId);
+        var waiting = sel != null && queued.ContainsKey(sel.UserId);
+        endItem.Enabled = endButton.Enabled = running || waiting;
+        endItem.Text = endButton.Text = waiting ? "Cancel launch" : "End Roblox";
         rejoinButton.Enabled = sel != null;
-        hideButton.Enabled = endButton.Enabled;
+        hideButton.Enabled = running;
         hideButton.Text = sel != null && hidden.ContainsKey(sel.UserId) ? "Show" : "Hide";
         hideAllButton.Enabled = tracked.Count > 0;
         hideAllButton.Text = tracked.Count > 0 && tracked.Keys.All(hidden.ContainsKey) ? "Show all" : "Hide all";
@@ -302,7 +306,7 @@ public sealed class MainForm : Form
         item.Group = running ? gRun : gNot;
         item.Text = $"{a.DisplayName} (@{a.Username})";
         var s = item.SubItems;
-        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? StateText(a.UserId) : IsStarting(a.UserId) ? "… Starting" : "Not running";
+        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? StateText(a.UserId) : queued.ContainsKey(a.UserId) ? "… Queued" : IsStarting(a.UserId) ? "… Starting" : "Not running";
         s[2].Text = running ? t!.GameName : "";
         s[6].Text = !running ? "" : hidden.ContainsKey(a.UserId) ? "Hidden" : "Shown";
         if (running && stats.TryGetValue(a.UserId, out var st))
@@ -327,12 +331,15 @@ public sealed class MainForm : Form
             if (logs.TryGetValue(t.UserId, out var log) && InstanceTracker.HoldsQueue(log.State, DateTime.UtcNow - t.StartedUtc))
             {
                 var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "a window";
-                return log.State == Core.WindowState.Verify ? $"{name}'s verification: complete it and the next account starts by itself" : $"{name} to finish joining";
+                return log.State == Core.WindowState.Verify ? $"{name}'s verification: complete it, or End Roblox on it to skip it" : $"{name} to finish joining";
             }
         return null;
     }
 
     bool IsStarting(long userId) => starting.Contains(userId) || handedOff.ContainsKey(userId);
+
+    // No known line in the log after two minutes: say so rather than guess (Roblox may have changed its log)
+    string UnknownState(long userId) => tracked.TryGetValue(userId, out var t) && DateTime.UtcNow - t.StartedUtc > TimeSpan.FromMinutes(2) ? "● Status unknown" : "● Running";
 
     string StateText(long userId) => logs.TryGetValue(userId, out var log) ? log.State switch
     {
@@ -342,8 +349,8 @@ public sealed class MainForm : Form
         Core.WindowState.Verify => "⚠ Verification needed",
         Core.WindowState.VerifyFailed => "⚠ Verification failed",
         Core.WindowState.Disconnected => $"✖ Disconnected ({log.Reason})",
-        _ => "● Running", // nothing in the log yet
-    } : "● Running";
+        _ => UnknownState(userId), // nothing in the log yet
+    } : UnknownState(userId);
 
     /// <summary>The account's Roblox window, hidden or not; zero if it has none (yet).</summary>
     IntPtr WindowOf(long userId)
@@ -432,7 +439,8 @@ public sealed class MainForm : Form
             refusedAtUtc[t.UserId] = DateTime.UtcNow;
             UpdateStatus($"{NameOf(t.UserId)}'s Roblox was refused at sign-in (Authentication Failed). MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
         }
-        else if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromSeconds(30)) handedOff[t.UserId] = (t.StartedUtc, t.GameName);
+        else if (log is not { State: not Core.WindowState.Starting } // it got as far as home or a game: you closed it
+            && DateTime.UtcNow - t.StartedUtc < TimeSpan.FromSeconds(30)) handedOff[t.UserId] = (t.StartedUtc, t.GameName);
     }
 
     string NameOf(long userId) => Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "An account";
@@ -532,7 +540,8 @@ public sealed class MainForm : Form
                 cpuSamples[t.Pid] = (cpu, now);
                 stats[t.UserId] = (pct, p.WorkingSet64 / 1024.0 / 1024.0);
             }
-            catch (Exception) { WindowGone(t); } // gone or access denied
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { WindowGone(t); } // no such process
+            catch (Exception) { } // Windows wouldn't let us read it this time, but it's still running
         }
         CheckLogs();
         if (!nudging) foreach (var (id, w) in hidden.ToList()) if (!WindowHider.IsHidden(w)) SetHidden(id, false); // Roblox showed or replaced it
@@ -549,6 +558,7 @@ public sealed class MainForm : Form
     {
         if (tracked.TryGetValue(a.UserId, out var t))
         {
+            starting.Add(a.UserId); // no second launch while the old window closes
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
@@ -559,9 +569,26 @@ public sealed class MainForm : Form
                 if (ours) await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (Exception) { } // already gone, or slow to close
+            finally { starting.Remove(a.UserId); }
+            if (StillRunning(t)) // a second window would get this account kicked (error 276)
+            {
+                if (!tracked.ContainsKey(a.UserId)) Track(t);
+                UpdateStatus($"{a.DisplayName}'s old window didn't close. Close it yourself, then launch the account again.");
+                return;
+            }
             if (tracked.TryGetValue(a.UserId, out var now) && now.Pid == t.Pid) { Drop(a.UserId); RefreshLive(); }
         }
         await LaunchAsync(a, lastTargets.GetValueOrDefault(a.UserId, Launcher.Home));
+    }
+
+    static bool StillRunning(TrackedInstance t)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(t.Pid);
+            return !p.HasExited && IsSameProcess(p, t);
+        }
+        catch (Exception e) { return e is not (ArgumentException or InvalidOperationException); } // those mean it's gone; anything else, it's there
     }
 
     /// <summary>Your own Roblox login; not tracked, so MeloBlox never ends it.</summary>
@@ -575,7 +602,7 @@ public sealed class MainForm : Form
     // Anti-AFK: only MeloBlox-launched (tracked) windows; waits while you're using the PC so it never steals your typing
     string AfkAction => afkSpot == null ? "a Space tap" : "a click on your chosen spot";
 
-    // Pick the Anti-AFK click spot: you point at it in one MeloBlox window, and every window gets the same relative spot
+    // Pick the Anti-AFK click spot: you point at it in one MeloBlox window, and every window in that game gets the same relative spot
     async Task PickSpotAsync()
     {
         if (afkSpot != null)
@@ -594,14 +621,18 @@ public sealed class MainForm : Form
             }
             var (window, pid, cursor) = AntiAfk.UnderCursor();
             if (!tracked.Values.Any(t => t.Pid == pid)) { UpdateStatus("That wasn't a Roblox window MeloBlox opened. Click Set click spot and try again."); return; }
+            var place = PlaceOf(tracked.Values.First(t => t.Pid == pid).UserId);
+            if (place == 0) { UpdateStatus("Join a game in that window first: the spot is saved for one game."); return; }
             afkSpot = AntiAfk.SpotIn(AntiAfk.ClientOnScreen(window), cursor);
             if (afkSpot == null) { UpdateStatus("Point inside the game area, not the title bar. Try again."); return; }
-            Data.AfkSpot = afkSpot; Save(tell: false);
+            Data.AfkSpot = afkSpot; Data.AfkSpotPlace = place; Save(tell: false);
             spotButton.Text = "Clear click spot";
-            UpdateStatus("Spot saved. Anti-AFK will click it in every window every 10 minutes" + (antiAfkBox.Checked ? "" : " once you tick Anti-AFK"));
+            UpdateStatus("Spot saved. Anti-AFK will click it every 10 minutes in windows of this game; other games get a Space tap" + (antiAfkBox.Checked ? "" : " once you tick Anti-AFK"));
         }
         finally { spotButton.Enabled = true; }
     }
+
+    long PlaceOf(long userId) => lastTargets.GetValueOrDefault(userId)?.PlaceId ?? 0;
 
     async Task NudgeAllAsync()
     {
@@ -623,7 +654,7 @@ public sealed class MainForm : Form
             {
                 if (logs.GetValueOrDefault(t.UserId)?.State is Core.WindowState.Verify or Core.WindowState.VerifyFailed) continue; // never send input to a human check
                 using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) await AntiAfk.NudgeAsync(WindowOf(t.UserId), afkSpot); // you're using that one: not idle, and a nudge would break a press-and-hold check
+                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) await AntiAfk.NudgeAsync(WindowOf(t.UserId), PlaceOf(t.UserId) == Data.AfkSpotPlace ? afkSpot : null); // you're using that one: not idle, and a nudge would break a press-and-hold check
             }
             catch (Exception) { } // exited: the refresh drops it
         }
@@ -662,7 +693,9 @@ public sealed class MainForm : Form
 
     void EndSelected()
     {
-        if (SelectedAccount is not { } a || !tracked.TryGetValue(a.UserId, out var t)) return;
+        if (SelectedAccount is not { } a) return;
+        if (queued.TryGetValue(a.UserId, out var waiting)) { waiting.Cancel(); return; }
+        if (!tracked.TryGetValue(a.UserId, out var t)) return;
         if (MessageBox.Show(this, $"End Roblox for {a.DisplayName}?", "End Roblox", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         // the dialog pumped messages: the entry may have changed meanwhile
         if (!tracked.TryGetValue(a.UserId, out var cur) || cur.Pid != t.Pid) return;
@@ -824,22 +857,28 @@ public sealed class MainForm : Form
         var seq = ++launchSeq;
         var released = false;
         string? note = null;
-        await launchGate.WaitAsync(); // one launch at a time, spaced by Launcher.LaunchGap
+        using var cancel = new CancellationTokenSource();
+        queued[account.UserId] = cancel;
+        UpdateEnabled();
+        var inGate = false;
         try
         {
+            await launchGate.WaitAsync(cancel.Token); // one launch at a time, spaced by Launcher.LaunchGap
+            inGate = true;
             var wait = Launcher.WaitBeforeNext(lastLaunchUtc, DateTime.UtcNow, Launcher.LaunchGap);
             if (wait > TimeSpan.Zero)
             {
                 UpdateStatus($"Waiting {Math.Ceiling(wait.TotalSeconds)}s before launching {account.DisplayName} (avoids Roblox's human check)…");
-                await Task.Delay(wait);
+                await Task.Delay(wait, cancel.Token);
             }
             // once held, wait for 10 calm seconds: after a cancelled check the next one shows up within a few
             for (var calm = QueueHeldBy() == null ? 10 : 0; calm < 10 && !IsDisposed; calm++)
             {
                 if (QueueHeldBy() is { } held) { calm = -1; UpdateStatus($"{account.DisplayName} is next. Waiting for {held}"); }
-                await Task.Delay(1000);
+                await Task.Delay(1000, cancel.Token);
             }
             if (IsDisposed) return;
+            queued.Remove(account.UserId); // from here it really starts
             if (Data.Accounts.FirstOrDefault(x => x.UserId == account.UserId) is not { } current) return; // removed while queued
             account = current; // you may have signed in to it again while it waited: use that login, not the old one
             // Without the lock, Roblox tells the window that's already open to quit when a new one starts: never launch over a running game
@@ -902,11 +941,13 @@ public sealed class MainForm : Form
             }
             else { handedOff[account.UserId] = (launchedAt.ToUniversalTime(), game); note = "Looking for its Roblox window…"; }
         }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { UpdateStatus(note = $"{account.DisplayName}'s launch cancelled"); }
         catch (FileNotFoundException) { note = NoRoblox; }
         catch (Exception ex) { note = ex is Win32Exception w ? $"Couldn't start Roblox (error {w.NativeErrorCode})." : ErrorNote(ex); }
         finally
         {
-            if (!released) launchGate.Release();
+            if (inGate && !released) launchGate.Release();
+            queued.Remove(account.UserId);
             starting.Remove(account.UserId);
             UpdateEnabled();
             if (seq == launchSeq) UpdateStatus(note); // a newer launch owns the status line

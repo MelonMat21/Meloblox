@@ -24,9 +24,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/Models.cs": {
-    "mtime": 1797599159.675759,
-    "seen": 1797599276.7787056,
-    "ast_hash": "42304d58810734e9d889fbeb15a65bed",
+    "mtime": 1797599744.186336,
+    "seen": 1797599979.8883648,
+    "ast_hash": "3e54e8946e3bdc5e7c0d58080968a5f7",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/RobloxApi.cs": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/UI/MainForm.cs": {
-    "mtime": 1797599159.6827595,
-    "seen": 1797599276.778713,
-    "ast_hash": "506ff8ad7329233eb06c1d9c684aa4b8",
+    "mtime": 1797599958.1497543,
+    "seen": 1797599979.8883724,
+    "ast_hash": "81272656c534325a126ed809161c65ac",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/InstanceTrackerTests.cs": {
@@ -120,9 +120,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/UI/ServerListForm.cs": {
-    "mtime": 1797598338.993716,
-    "seen": 1797598553.2354648,
-    "ast_hash": "f0cb4c34c131f7c2ea14ddeb450f143e",
+    "mtime": 1797599744.1873355,
+    "seen": 1797599979.8883736,
+    "ast_hash": "e3803f88841a95184d6c4a6878d7b8e5",
     "semantic_hash": ""
   },
   "dashboard-preview.jpg": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/AntiAfk.cs": {
-    "mtime": 1797598338.9885857,
-    "seen": 1797598553.235424,
-    "ast_hash": "d1432a298fda52e8888600a810cb9e5e",
+    "mtime": 1797599744.186336,
+    "seen": 1797599979.8883584,
+    "ast_hash": "3218c458b2a99e114f9776c5579ab8be",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/AntiAfkTests.cs": {
@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797599201.032658,
-    "seen": 1797599276.778723,
-    "ast_hash": "9f6c21dbf1d7c184b86b1d48621557eb",
+    "mtime": 1797599744.1893737,
+    "seen": 1797599979.8883827,
+    "ast_hash": "f12ca6870241be5ce91c7afddaee33df",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/WindowHider.cs": {

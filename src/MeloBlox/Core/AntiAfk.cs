@@ -70,8 +70,8 @@ public static class AntiAfk
         await Task.Delay(150);
         if (GetForegroundWindow() == window) // never type or click into some other app
         {
-            if (spot is { } s) ClickAt(SpotToScreen(ClientOnScreen(window), s));
-            else TapKey(VK_SPACE);
+            if (spot is not { } s) TapKey(VK_SPACE);
+            else if (ClientOnScreen(window) is { Width: > 0, Height: > 0 } area) ClickAt(SpotToScreen(area, s)); // no size: the window is going away
         }
         await Task.Delay(100);
         if (wasMinimized) ShowWindow(window, SW_MINIMIZE);

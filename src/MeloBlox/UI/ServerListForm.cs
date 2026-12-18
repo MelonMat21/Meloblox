@@ -23,7 +23,7 @@ public sealed class ServerListForm : Form
     readonly Button moreButton = new() { Text = "Load more", AutoSize = true, Enabled = false };
     readonly Label statusLabel = new() { Dock = DockStyle.Bottom, TextAlign = ContentAlignment.MiddleLeft, BackColor = Head };
     string? cursor;
-    bool loading, joining;
+    bool loading, joining, failed;
 
     public ServerListForm(long placeId, RobloxApi api, Func<string, Task> joinJob)
     {
@@ -62,13 +62,14 @@ public sealed class ServerListForm : Form
     void UpdateEnabled()
     {
         joinButton.Enabled = !joining && grid.SelectedRows.Count > 0;
-        moreButton.Enabled = !loading && cursor != null;
+        moreButton.Enabled = !loading && (cursor != null || failed);
+        moreButton.Text = failed ? "Retry" : "Load more";
     }
 
     async Task LoadAsync()
     {
         if (loading) return;
-        loading = true; UpdateEnabled();
+        loading = true; failed = false; UpdateEnabled();
         statusLabel.Text = "Loading…";
         try
         {
@@ -81,6 +82,7 @@ public sealed class ServerListForm : Form
         }
         catch (Exception ex)
         {
+            failed = true;
             if (!IsDisposed) statusLabel.Text = ErrorNote(ex);
         }
         finally
