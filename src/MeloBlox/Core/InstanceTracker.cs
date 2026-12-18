@@ -17,6 +17,9 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir)
     long pos;
     WindowState beforeCheck;
 
+    /// <summary>Follows a known log from <paramref name="from"/> on.</summary>
+    public WindowLog(string logPath, long from) : this(default(DateTime), "") { path = logPath; pos = from; }
+
     public WindowState State { get; private set; }
     /// <summary>Why it disconnected, in a few words.</summary>
     public string Reason { get; private set; } = "";
@@ -104,8 +107,49 @@ public static class InstanceTracker
 
     // the log appears a few seconds after the process; launches are 20s apart, so 15s can't reach the next window's log
     internal static IEnumerable<FileInfo> LogsFor(DateTime startedUtc, string logsDir) =>
-        new DirectoryInfo(logsDir).EnumerateFiles("*_Player_*.log")
-            .Where(f => f.CreationTimeUtc >= startedUtc.AddSeconds(-2) && f.CreationTimeUtc <= startedUtc.AddSeconds(15));
+        PlayerLogs(logsDir).Where(f => f.CreationTimeUtc >= startedUtc.AddSeconds(-2) && f.CreationTimeUtc <= startedUtc.AddSeconds(15));
+
+    static IEnumerable<FileInfo> PlayerLogs(string logsDir) =>
+        new DirectoryInfo(logsDir).EnumerateFiles("*_Player_*.log").Where(f => !f.Name.Contains("CrashHandler"));
+
+    /// <summary>When a Roblox copy sits in the tray, Roblox passes a launch to it and closes the new process. This finds the
+    /// older window's log that took the sign-in of a launch made at <paramref name="launchedUtc"/>, and where in it that sign-in starts.</summary>
+    public static (string Path, long Pos, DateTime CreatedUtc)? FindHandoff(DateTime launchedUtc, string logsDir)
+    {
+        try
+        {
+            foreach (var f in PlayerLogs(logsDir).Where(f => f.CreationTimeUtc < launchedUtc))
+            {
+                using var s = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var start = s.Position = Math.Max(0, s.Length - 512 * 1024); // the sign-in is seconds old, so near the end
+                using var r = new StreamReader(s, Encoding.Latin1); // one char per byte, so an index is a file position
+                var text = r.ReadToEnd();
+                var at = text.LastIndexOf("Received web login response", StringComparison.Ordinal);
+                if (at < 0) continue;
+                var line = text.LastIndexOf('\n', at) + 1;
+                if (DateTime.TryParse(text[line..at].Split(',')[0], System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AdjustToUniversal, out var when) && when >= launchedUtc)
+                    return (f.FullName, start + line, f.CreationTimeUtc);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // try again on the next check
+        return null;
+    }
+
+    /// <summary>The Roblox process that created a log at <paramref name="logCreatedUtc"/>, skipping <paramref name="known"/> ones.</summary>
+    public static (int Pid, DateTime StartedUtc)? LogOwner(DateTime logCreatedUtc, IReadOnlySet<int> known)
+    {
+        (int Pid, DateTime StartedUtc)? best = null;
+        foreach (var p in Process.GetProcessesByName(ProcessName))
+            using (p)
+                try
+                {
+                    var st = p.StartTime.ToUniversalTime();
+                    if (!known.Contains(p.Id) && st <= logCreatedUtc && st >= logCreatedUtc.AddSeconds(-30) && (best == null || st > best.Value.StartedUtc)) best = (p.Id, st);
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // exited
+        return best;
+    }
 
     /// <summary>True when Roblox's own log for the window started at <paramref name="startedUtc"/> says its sign-in was refused.
     /// A window can also close early because the user closed it, so closing early alone proves nothing.</summary>

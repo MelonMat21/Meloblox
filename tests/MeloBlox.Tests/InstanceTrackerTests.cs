@@ -115,4 +115,35 @@ public class InstanceTrackerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void FindHandoff_FindsTheOlderWindowThatTookTheSignIn()
+    {
+        var dir = Directory.CreateTempSubdirectory("meloblox-logs-").FullName;
+        try
+        {
+            var launched = new DateTime(2026, 12, 18, 11, 3, 35, DateTimeKind.Utc);
+            void Log(string name, int seconds, string text)
+            {
+                var f = Path.Combine(dir, name);
+                File.WriteAllText(f, text);
+                File.SetCreationTimeUtc(f, launched.AddSeconds(seconds));
+            }
+            static string SignIn(string time) => $"2026-12-18T{time}Z,18.3,4cfc,6,Warning [DFLog::WebLoginController] Received web login response, length: 1\n";
+            const string oldJoin = "Report game_join_loadtime: placeid:5, join_time:1, userid:99, \n";
+            Log("1_Player_A_last.log", -19, SignIn("11:03:17.100")); // an earlier launch's own window
+            Log("3_Player_C_last.log", 3, "WebPlay NoReload with Tray only!\n"); // the new process that handed off
+            Assert.Null(InstanceTracker.FindHandoff(launched, dir));
+
+            Log("2_Player_B_last.log", -15, "é tray\n" + oldJoin + SignIn("11:03:38.345"));
+            var hit = InstanceTracker.FindHandoff(launched, dir);
+            Assert.Equal("2_Player_B_last.log", Path.GetFileName(hit?.Path));
+
+            var log = new WindowLog(hit!.Value.Path, hit.Value.Pos);
+            Assert.Null(log.ReadNew()); // what the window did before the hand-off doesn't count
+            File.AppendAllText(hit.Value.Path, "Report game_join_loadtime: placeid:127, join_time:1, userid:11, \n");
+            Assert.Equal((11L, 127L), log.ReadNew());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

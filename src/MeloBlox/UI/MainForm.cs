@@ -72,6 +72,7 @@ public sealed class MainForm : Form
     readonly HashSet<long> wrongAccount = new(); // accounts whose window joined a game as somebody else
     DateTime lastLogCheckUtc;
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
+    readonly Dictionary<long, (DateTime LaunchedUtc, string Game)> handedOff = new(); // launches Roblox passed to its tray copy; waiting to find that window
     int launchSeq;
 
     internal MainForm(Store store, AppData data, bool readOnly, SingletonLock singleton)
@@ -283,7 +284,7 @@ public sealed class MainForm : Form
         item.Group = running ? gRun : gNot;
         item.Text = $"{a.DisplayName} (@{a.Username})";
         var s = item.SubItems;
-        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? StateText(a.UserId) : starting.Contains(a.UserId) ? "… Starting" : "Not running";
+        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? StateText(a.UserId) : IsStarting(a.UserId) ? "… Starting" : "Not running";
         s[2].Text = running ? t!.GameName : "";
         s[6].Text = !running ? "" : hidden.ContainsKey(a.UserId) ? "Hidden" : "Shown";
         if (running && stats.TryGetValue(a.UserId, out var st))
@@ -295,6 +296,8 @@ public sealed class MainForm : Form
         }
         else { s[3].Text = s[4].Text = s[5].Text = ""; }
     }
+
+    bool IsStarting(long userId) => starting.Contains(userId) || handedOff.ContainsKey(userId);
 
     string StateText(long userId) => logs.TryGetValue(userId, out var log) ? log.State switch
     {
@@ -345,11 +348,11 @@ public sealed class MainForm : Form
     }
 
     /// <summary>Starts tracking a launched window; replaces any earlier entry for the same account.</summary>
-    internal void Track(TrackedInstance t)
+    internal void Track(TrackedInstance t, WindowLog? log = null)
     {
         if (tracked.TryGetValue(t.UserId, out var old)) cpuSamples.Remove(old.Pid);
         tracked[t.UserId] = t;
-        logs[t.UserId] = new WindowLog(t.StartedUtc, InstanceTracker.LogsDir);
+        logs[t.UserId] = log ?? new WindowLog(t.StartedUtc, InstanceTracker.LogsDir);
         wrongAccount.Remove(t.UserId);
         RefreshLive();
     }
@@ -364,6 +367,23 @@ public sealed class MainForm : Form
             var name = Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId)?.DisplayName ?? "An account";
             refusedAtUtc[t.UserId] = DateTime.UtcNow;
             UpdateStatus($"{name}'s Roblox was refused at sign-in (Authentication Failed). MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
+        }
+        else if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromSeconds(30)) handedOff[t.UserId] = (t.StartedUtc, t.GameName);
+    }
+
+    // Without this the account looks "Not running", gets launched again, and Roblox kicks its first window (error 276)
+    void AdoptHandedOff()
+    {
+        foreach (var (userId, (launchedUtc, game)) in handedOff.ToList())
+        {
+            if (InstanceTracker.FindHandoff(launchedUtc, InstanceTracker.LogsDir) is { } log
+                && InstanceTracker.LogOwner(log.CreatedUtc, tracked.Values.Select(t => t.Pid).ToHashSet()) is { } owner)
+            {
+                handedOff.Remove(userId);
+                if (Data.Accounts.Any(a => a.UserId == userId))
+                    Track(new TrackedInstance(userId, owner.Pid, game, owner.StartedUtc), new WindowLog(log.Path, log.Pos));
+            }
+            else if (DateTime.UtcNow - launchedUtc > TimeSpan.FromSeconds(60)) handedOff.Remove(userId); // you closed it, or it never opened
         }
     }
 
@@ -412,6 +432,7 @@ public sealed class MainForm : Form
     {
         FitSpacer();
         if (SingletonLock.MultiLaunchSupported && !Lock.Owned && Lock.TryAcquire()) UpdateStatus("Ready"); // the last early Roblox closed
+        AdoptHandedOff();
         var cores = Environment.ProcessorCount;
         var slot = 0;
         var inFront = AntiAfk.ForegroundPid();
@@ -687,7 +708,7 @@ public sealed class MainForm : Form
             return;
         }
         // the same account in two windows makes games kick it ("save was updated from another server")
-        if (tracked.ContainsKey(account.UserId) || starting.Contains(account.UserId))
+        if (tracked.ContainsKey(account.UserId) || IsStarting(account.UserId))
         {
             UpdateStatus($"{account.DisplayName} is already running or queued. Right-click > Rejoin to restart it.");
             return;
@@ -756,16 +777,15 @@ public sealed class MainForm : Form
                 }
                 catch (Exception) { } // exited already
             }
+            var game = target == Launcher.Home ? "Roblox home" : GameLabel(target.PlaceId);
             if (started is { } su && pid is int pid2 && !tracked.Values.Any(t => t.Pid == pid2) && Data.Accounts.Any(x => x.UserId == account.UserId))
             {
-                var game = target == Launcher.Home ? "Roblox home"
-                    : GameLabel(target.PlaceId);
                 Track(new TrackedInstance(account.UserId, pid2, game, su));
                 // Roblox keeps one saved login per PC: home-screen windows can fall back to the last account after an error
                 if (target == Launcher.Home && tracked.Count > 1)
                     note = "Tip: with several accounts, pick the game in MeloBlox (link or favorite) so each window keeps its own account";
             }
-            else note = "Launched, but couldn't find its window";
+            else { handedOff[account.UserId] = (launchedAt.ToUniversalTime(), game); note = "Looking for its Roblox window…"; }
         }
         catch (FileNotFoundException) { note = NoRoblox; }
         catch (Exception ex) { note = ex is Win32Exception w ? $"Couldn't start Roblox (error {w.NativeErrorCode})." : ErrorNote(ex); }
