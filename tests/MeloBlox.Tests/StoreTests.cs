@@ -44,7 +44,7 @@ public sealed class StoreTests : IDisposable
         try
         {
             var window = new TrackedInstance(1, 42, "Game", new DateTime(2026, 1, 1, 12, 0, 0, 123, DateTimeKind.Utc), new LaunchTarget(5, LinkCode: "x"));
-            new Store(path).Save(new AppData { LowCpu = true, AntiAfk = true, AfkSpot = new PointF(0.25f, 0.5f), Windows = { window } });
+            new Store(path).Save(new AppData { LowCpu = true, AntiAfk = true, AfkSpot = new PointF(0.25f, 0.5f), AfkSpotPlace = 7, Windows = { window } });
             var back = new Store(path).Load();
             Assert.True(back.LowCpu && back.AntiAfk);
             Assert.Equal(new PointF(0.25f, 0.5f), back.AfkSpot);
@@ -61,6 +61,20 @@ public sealed class StoreTests : IDisposable
         Assert.Equal(123456789012, store.Load().Accounts.Single().BrowserTrackerId);
         File.WriteAllText(DataPath, """{"Accounts":[{"UserId":1,"Username":"u","DisplayName":"U","ProtectedCookie":"x"}],"Favorites":[]}""");
         Assert.Equal(0, store.Load().Accounts.Single().BrowserTrackerId);
+    }
+
+    [Fact]
+    public void Load_DropsNullsAndAnOffWindowSpot()
+    {
+        var store = new Store(DataPath);
+        store.Save(new AppData());
+        File.WriteAllText(DataPath, """{"Accounts":[null,{"UserId":1,"Username":"u"},{"UserId":1,"Username":"again"}],"Favorites":null,"Windows":[null],"AfkSpot":{"X":3,"Y":0.5},"AfkSpotPlace":7}""");
+        var d = store.Load();
+        Assert.Equal(new Account(1, "u", "u", ""), Assert.Single(d.Accounts));
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Store.Unprotect("")); // MeloBlox shows this as "Sign in again"
+        Assert.Empty(d.Favorites);
+        Assert.Empty(d.Windows);
+        Assert.Null(d.AfkSpot);
     }
 
     [Fact]

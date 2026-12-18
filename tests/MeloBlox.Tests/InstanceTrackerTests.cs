@@ -196,4 +196,23 @@ public class InstanceTrackerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void WindowLog_CurrentPlace_FollowsTeleports_AndSurvivesABadId()
+    {
+        var f = Path.GetTempFileName();
+        try
+        {
+            var log = new WindowLog(f, 0);
+            long After(string line) { File.AppendAllText(f, line + "\n"); log.ReadNew(); return log.CurrentPlace; }
+            static string Join(string place) => $"Report game_join_loadtime: placeid:{place}, join_time:1, userid:11, ";
+            Assert.Equal(5, After(Join("5")));
+            Assert.Equal(6, After(Join("6"))); // teleported
+            Assert.Equal(6, After(Join("99999999999999999999999999"))); // too long for an id
+            Assert.Equal(0, After("[FLog::SingleSurfaceApp] returnToLuaApp: (stage:UGCGame)."));
+            Assert.Equal(0, After("[FLog::SingleSurfaceApp] launchUGCGame: (stage:LuaApp).")); // not there yet
+            Assert.Equal(7, After(Join("7")));
+        }
+        finally { File.Delete(f); }
+    }
 }

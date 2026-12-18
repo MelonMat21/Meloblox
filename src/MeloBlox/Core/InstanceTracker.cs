@@ -24,6 +24,9 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0)
     public WindowState State { get; private set; }
     /// <summary>Why it disconnected, in a few words.</summary>
     public string Reason { get; private set; } = "";
+    /// <summary>The game it's in right now, also after a teleport or a switch inside Roblox; 0 when it isn't in one.</summary>
+    public long CurrentPlace => State == WindowState.InGame ? lastPlace : 0;
+    long lastPlace;
     public bool Found => path != null;
     /// <summary>Roblox refused this window's sign-in.</summary>
     public bool Refused { get; private set; }
@@ -66,10 +69,11 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0)
 
     (long, long)? Apply(string line)
     {
-        if (Join.Match(line) is { Success: true } j)
+        if (Join.Match(line) is { Success: true } j && long.TryParse(j.Groups[2].Value, out var user) && long.TryParse(j.Groups[1].Value, out var place))
         {
             State = WindowState.InGame;
-            return (long.Parse(j.Groups[2].Value), long.Parse(j.Groups[1].Value));
+            lastPlace = place;
+            return (user, place);
         }
         if (Kicked.Match(line) is { Success: true } k) Disconnect(k.Groups[1].Value == "278" ? "AFK" : $"error {k.Groups[1].Value}");
         else if (line.Contains("Lost connection with reason")) Disconnect(line.Contains("another device") ? "error 276" : "connection lost");

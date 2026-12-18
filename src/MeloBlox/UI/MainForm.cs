@@ -44,7 +44,7 @@ public sealed class MainForm : Form
     long notifyUser; // whose window the last notification was about
     readonly ToolTip tips = new() { AutoPopDelay = 15000 };
     readonly CheckBox lowCpuBox = new() { Text = "Low CPU", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
-    readonly HashSet<int> lowCpuPids = new(); // windows we limited, so turning it off restores only those
+    readonly CpuLimiter cpuLimiter = new();
     readonly CheckBox antiAfkBox = new() { Text = "Anti-AFK", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
     readonly Button spotButton = new() { Text = "Set click spot", AutoSize = true };
     PointF? afkSpot; // where Anti-AFK clicks, as a fraction of the window; null = tap Space
@@ -164,7 +164,7 @@ public sealed class MainForm : Form
         FormClosed += (_, _) =>
         {
             WindowHider.ShowAll(); notify.Dispose();
-            foreach (var pid in lowCpuPids.ToList()) FullSpeed(pid); // the games keep running: don't leave them slowed down
+            cpuLimiter.RestoreAll(); // the games keep running: don't leave them slowed down
         };
         hideButton.Click += (_, _) => { if (SelectedAccount is { } a) { SetHidden(a.UserId, !hidden.ContainsKey(a.UserId)); RefreshLive(); } };
         hideAllButton.Click += (_, _) =>
@@ -231,7 +231,7 @@ public sealed class MainForm : Form
         RefreshAccountRows();
         RefreshFavorites();
         PickUpOpenWindows();
-        afkSpot = Data.AfkSpotPlace > 0 ? Data.AfkSpot : null;
+        afkSpot = Data.AfkSpot;
         if (afkSpot != null) spotButton.Text = "Clear click spot";
         lowCpuBox.Checked = Data.LowCpu;
         antiAfkBox.Checked = Data.AntiAfk;
@@ -411,10 +411,10 @@ public sealed class MainForm : Form
             {
                 using var p = Process.GetProcessById(t.Pid);
                 if (!IsSameProcess(p, t) || Data.Accounts.All(a => a.UserId != t.UserId)) continue;
+                cpuLimiter.PickUp(p);
             }
             catch (Exception) { continue; } // closed meanwhile
             if (t.Target is { } target) lastTargets[t.UserId] = target;
-            lowCpuPids.Add(t.Pid); // a crash can leave it slowed down; the refresh puts it right
             Track(t);
         }
         if (Data.Windows.Count != tracked.Count) RememberWindows();
@@ -476,7 +476,7 @@ public sealed class MainForm : Form
 
     void Drop(long userId)
     {
-        if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); if (lowCpuPids.Contains(t.Pid)) FullSpeed(t.Pid); }
+        if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); cpuLimiter.Restore(t.Pid); }
         SetHidden(userId, false); // the account is removed but its window lives on: don't leave it invisible
         stats.Remove(userId); logs.Remove(userId); wrongAccount.Remove(userId);
         if (t != null) RememberWindows();
@@ -632,7 +632,7 @@ public sealed class MainForm : Form
         finally { spotButton.Enabled = true; }
     }
 
-    long PlaceOf(long userId) => lastTargets.GetValueOrDefault(userId)?.PlaceId ?? 0;
+    long PlaceOf(long userId) => logs.GetValueOrDefault(userId)?.CurrentPlace ?? 0; // where it is now, not where it was launched
 
     async Task NudgeAllAsync()
     {
@@ -654,7 +654,7 @@ public sealed class MainForm : Form
             {
                 if (logs.GetValueOrDefault(t.UserId)?.State is Core.WindowState.Verify or Core.WindowState.VerifyFailed) continue; // never send input to a human check
                 using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) await AntiAfk.NudgeAsync(WindowOf(t.UserId), PlaceOf(t.UserId) == Data.AfkSpotPlace ? afkSpot : null); // you're using that one: not idle, and a nudge would break a press-and-hold check
+                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) await AntiAfk.NudgeAsync(WindowOf(t.UserId), PlaceOf(t.UserId) is > 0 and var here && here == Data.AfkSpotPlace ? afkSpot : null); // you're using that one: not idle, and a nudge would break a press-and-hold check
             }
             catch (Exception) { } // exited: the refresh drops it
         }
@@ -667,28 +667,11 @@ public sealed class MainForm : Form
         {
             if (lowCpuBox.Checked && !fullSpeed) // the window you're using, or one with a human check, runs at full speed (security checks fail when it lags)
             {
-                var mask = (IntPtr)InstanceTracker.LowCpuMask(slot, cores);
-                if (p.ProcessorAffinity != mask) p.ProcessorAffinity = mask;
-                if (p.PriorityClass != ProcessPriorityClass.BelowNormal) p.PriorityClass = ProcessPriorityClass.BelowNormal;
-                lowCpuPids.Add(p.Id);
+                cpuLimiter.Limit(p, InstanceTracker.LowCpuMask(slot, cores));
             }
-            else if (lowCpuPids.Contains(p.Id)) FullSpeed(p.Id);
+            else cpuLimiter.Restore(p.Id);
         }
         catch (Exception) { if (!cpuDenied) UpdateStatus("Windows didn't allow changing a Roblox window's CPU use"); cpuDenied = true; } // say it once
-    }
-
-    /// <summary>Undoes Low CPU on one window.</summary>
-    void FullSpeed(int pid)
-    {
-        lowCpuPids.Remove(pid);
-        try
-        {
-            using var p = Process.GetProcessById(pid);
-            if (p.ProcessName != InstanceTracker.ProcessName) return; // Windows reused the id
-            p.ProcessorAffinity = (IntPtr)(Environment.ProcessorCount >= 64 ? -1L : (1L << Environment.ProcessorCount) - 1);
-            p.PriorityClass = ProcessPriorityClass.Normal;
-        }
-        catch (Exception) { } // exited
     }
 
     void EndSelected()
