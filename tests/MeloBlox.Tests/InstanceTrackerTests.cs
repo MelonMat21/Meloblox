@@ -53,13 +53,13 @@ public class InstanceTrackerTests
     }
 
     [Fact]
-    public void JoinLog_ReportsEachNewJoinOnce_AndWaitsForWholeLines()
+    public void WindowLog_ReportsEachNewJoinOnce_AndWaitsForWholeLines()
     {
         var dir = Directory.CreateTempSubdirectory("meloblox-logs-").FullName;
         try
         {
             var started = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-            var log = new JoinLog(started, dir);
+            var log = new WindowLog(started, dir);
             Assert.Null(log.ReadNew()); // no log yet
             var f = Path.Combine(dir, "1_Player_A_last.log");
             static string Join(long user) => $"t [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:127, join_time:1.3, sid:x, clienttime:1.5, userid:{user}, \n";
@@ -74,6 +74,44 @@ public class InstanceTrackerTests
             Assert.Null(log.ReadNew());
             File.AppendAllText(f, line[^5..]);
             Assert.Equal((22L, 127L), log.ReadNew());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void WindowLog_FollowsJoinsChecksAndDisconnects()
+    {
+        var dir = Directory.CreateTempSubdirectory("meloblox-logs-").FullName;
+        try
+        {
+            var started = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            var f = Path.Combine(dir, "1_Player_A_last.log");
+            File.WriteAllText(f, "start\n");
+            File.SetCreationTimeUtc(f, started.AddSeconds(3));
+            var log = new WindowLog(started, dir);
+            WindowState After(string line) { File.AppendAllText(f, line + "\n"); log.ReadNew(); return log.State; }
+            static string Check(string what) => $"[FLog::NewWebView2Browser] Webview handles hybrid javascript event {{\"params\":{{\"feature\":\"challenge{what}\",\"data\":{{}}}}}}";
+            const string join = "Report game_join_loadtime: placeid:127, join_time:1, userid:11, ";
+
+            Assert.Equal(WindowState.Home, After("[FLog::SingleSurfaceApp] returnToLuaApp: (stage:InitializedLuaApp)."));
+            Assert.Equal(WindowState.Joining, After("[FLog::SingleSurfaceApp] launchUGCGame: (stage:LuaApp)."));
+            Assert.Equal(WindowState.Joining, After(Check("PageLoaded"))); // may pass by itself
+            Assert.Equal(WindowState.Joining, After(Check("Completed")));
+            Assert.Equal(WindowState.Verify, After(Check("Displayed")));
+            Assert.Equal(WindowState.Joining, After(Check("Completed")));
+            Assert.Equal(WindowState.InGame, After(join));
+            Assert.Equal(WindowState.Verify, After(Check("Displayed"))); // while playing
+            Assert.Equal(WindowState.VerifyFailed, After(Check("Invalidated")));
+            Assert.Equal(WindowState.Verify, After(Check("Displayed")));
+            Assert.Equal(WindowState.InGame, After(Check("Completed")));
+            Assert.Equal(WindowState.Verify, After(Check("Displayed")));
+            Assert.Equal(WindowState.Disconnected, After("[DFLog::NetworkClient] Client:Disconnect setting replicator disconnect reason to 278"));
+            Assert.Equal("AFK", log.Reason);
+            Assert.Equal(WindowState.Disconnected, After(Check("Invalidated"))); // the old check expiring
+            Assert.Equal(WindowState.InGame, After(join));
+            Assert.Equal(WindowState.Disconnected, After("[FLog::Network] Lost connection with reason : Disconnected from game, possibly due to game joined from another device"));
+            Assert.Equal("error 276", log.Reason);
+            Assert.Equal(WindowState.Home, After("[FLog::SingleSurfaceApp] returnToLuaApp: (stage:UGCGame)."));
         }
         finally { Directory.Delete(dir, true); }
     }

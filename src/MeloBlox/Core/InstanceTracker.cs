@@ -6,14 +6,22 @@ namespace MeloBlox.Core;
 
 public record TrackedInstance(long UserId, int Pid, string GameName, DateTime StartedUtc);
 
-/// <summary>Follows one Roblox window's log and reports the account and game of its latest join.</summary>
-public sealed class JoinLog(DateTime startedUtc, string logsDir)
+public enum WindowState { Starting, Home, Joining, InGame, Verify, VerifyFailed, Disconnected }
+
+/// <summary>Follows one Roblox window's log: what the window is doing, and which account joined which game.</summary>
+public sealed class WindowLog(DateTime startedUtc, string logsDir)
 {
     static readonly Regex Join = new(@"game_join_loadtime: placeid:(\d+),.*userid:(\d+)", RegexOptions.Compiled);
+    static readonly Regex Kicked = new(@"setting replicator disconnect reason to (\d+)", RegexOptions.Compiled);
     string? path;
     long pos;
+    WindowState beforeCheck;
 
-    /// <summary>The newest join written since the last call, or null.</summary>
+    public WindowState State { get; private set; }
+    /// <summary>Why it disconnected, in a few words.</summary>
+    public string Reason { get; private set; } = "";
+
+    /// <summary>Reads what was written since the last call; returns the newest join in it, or null.</summary>
     public (long UserId, long PlaceId)? ReadNew()
     {
         try
@@ -27,11 +35,36 @@ public sealed class JoinLog(DateTime startedUtc, string logsDir)
             var bytes = copy.GetBuffer().AsSpan(0, (int)copy.Length);
             bytes = bytes[..(bytes.LastIndexOf((byte)'\n') + 1)]; // a half-written line is read next time
             pos += bytes.Length;
-            return Join.Matches(Encoding.UTF8.GetString(bytes)).LastOrDefault() is { } m
-                ? (long.Parse(m.Groups[2].Value), long.Parse(m.Groups[1].Value)) : null;
+            (long, long)? join = null;
+            foreach (var line in Encoding.UTF8.GetString(bytes).Split('\n')) join = Apply(line) ?? join;
+            return join;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    (long, long)? Apply(string line)
+    {
+        if (Join.Match(line) is { Success: true } j)
+        {
+            State = WindowState.InGame;
+            return (long.Parse(j.Groups[2].Value), long.Parse(j.Groups[1].Value));
+        }
+        if (Kicked.Match(line) is { Success: true } k) Disconnect(k.Groups[1].Value == "278" ? "AFK" : $"error {k.Groups[1].Value}");
+        else if (line.Contains("Lost connection with reason")) Disconnect(line.Contains("another device") ? "error 276" : "connection lost");
+        // a check that Roblox solves by itself is never "displayed", so only this one needs you
+        else if (line.Contains("\"feature\":\"challengeDisplayed\""))
+        {
+            if (State is not (WindowState.Verify or WindowState.VerifyFailed)) beforeCheck = State;
+            State = WindowState.Verify;
+        }
+        else if (line.Contains("\"feature\":\"challengeCompleted\"")) { if (State is WindowState.Verify or WindowState.VerifyFailed) State = beforeCheck; }
+        else if (line.Contains("\"feature\":\"challengeInvalidated\"")) { if (State == WindowState.Verify) State = WindowState.VerifyFailed; }
+        else if (line.Contains("] returnToLuaApp: ")) State = WindowState.Home;
+        else if (line.Contains("] launchUGCGame: ")) State = WindowState.Joining;
+        return null;
+    }
+
+    void Disconnect(string reason) { State = WindowState.Disconnected; Reason = reason; }
 }
 
 public static class InstanceTracker

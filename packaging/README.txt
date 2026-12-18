@@ -24,6 +24,10 @@ Play
 - Save games you play often with Save as favorite, then double-click a favorite to launch the selected account in it.
 - Launches are spaced 20 seconds apart so Roblox doesn't ask you to prove you're human.
 
+Hide the windows
+- Click Hide (selected account) or Hide all. The games keep running. Double-click an account to show its window.
+- The Status column tells you when a window disconnects or needs a verification, and Windows shows a notification.
+
 If something goes wrong
 - Wrong account after a join error: don't press Roblox's Retry. Click Rejoin in MeloBlox instead.
 - "Sign in again" next to an account: click Add account and sign in to that account again.

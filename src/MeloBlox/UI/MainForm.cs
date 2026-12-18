@@ -13,6 +13,7 @@ public sealed class MainForm : Form
     static readonly Color Accent = ColorTranslator.FromHtml("#2D6CDF");
     static readonly Color Muted = ColorTranslator.FromHtml("#9A9A9A");
     static readonly Color Good = ColorTranslator.FromHtml("#4CC38A");
+    static readonly Color Bad = ColorTranslator.FromHtml("#F0716B");
     static readonly Color Warn = ColorTranslator.FromHtml("#E5A84B");
 
     internal AppData Data;
@@ -36,6 +37,11 @@ public sealed class MainForm : Form
     readonly Button myRobloxButton = new() { Text = "My Roblox", AutoSize = true };
     readonly Button rejoinButton = new() { Text = "Rejoin", AutoSize = true, Enabled = false };
     readonly Button endButton = new() { Text = "End Roblox", AutoSize = true, Enabled = false };
+    readonly Button hideButton = new() { Text = "Hide", AutoSize = true, Enabled = false };
+    readonly Button hideAllButton = new() { Text = "Hide all", AutoSize = true, Enabled = false };
+    readonly Dictionary<long, IntPtr> hidden = new(); // Windows reports no main window for a hidden one, so keep its handle
+    readonly NotifyIcon notify = new() { Text = "MeloBlox", Icon = SystemIcons.Application };
+    long notifyUser; // whose window the last notification was about
     readonly ToolTip tips = new() { AutoPopDelay = 15000 };
     readonly CheckBox lowCpuBox = new() { Text = "Low CPU", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
     readonly HashSet<int> lowCpuPids = new(); // windows we limited, so turning it off restores only those
@@ -62,9 +68,9 @@ public sealed class MainForm : Form
     readonly SemaphoreSlim launchGate = new(1, 1);
     DateTime lastLaunchUtc = DateTime.MinValue;
     readonly Dictionary<long, LaunchTarget> lastTargets = new(); // what each account last launched into, for Rejoin
-    readonly Dictionary<long, JoinLog> joinLogs = new();
+    readonly Dictionary<long, WindowLog> logs = new();
     readonly HashSet<long> wrongAccount = new(); // accounts whose window joined a game as somebody else
-    DateTime lastJoinCheckUtc;
+    DateTime lastLogCheckUtc;
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     int launchSeq;
 
@@ -73,7 +79,7 @@ public sealed class MainForm : Form
         Store = store; Data = data; ReadOnly = readOnly; Lock = singleton;
         Text = "MeloBlox";
         int S(int px) => LogicalToDeviceUnits(px); // sizes below are at 100% display scaling
-        Size = Ui.Fit(this, 1120, 640);
+        Size = Ui.Fit(this, 1240, 640);
         MinimumSize = Ui.Fit(this, 760, 420);
         linkBox.Width = S(380); statusLabel.Height = S(26);
         Font = new Font("Segoe UI", 10f);
@@ -81,7 +87,7 @@ public sealed class MainForm : Form
         accountList.SmallImageList = new ImageList { ImageSize = new Size(1, S(30)) }; // taller rows
         accountList.HandleCreated += (_, _) => SetWindowTheme(accountList.Handle, "DarkMode_ItemsView", null); // readable group headers and dark scrollbar
 
-        foreach (var (t, w) in new[] { ("Account", 230), ("Status", 120), ("Game", 170), ("CPU", 70), ("Memory", 95), ("Running time", 110) })
+        foreach (var (t, w) in new[] { ("Account", 230), ("Status", 215), ("Game", 170), ("CPU", 70), ("Memory", 95), ("Running time", 110), ("Window", 80) })
             accountList.Columns.Add(t, S(w));
         accountList.Columns.Add("", 0); // spacer: fills the header strip right of the last column
         foreach (var ev in new Action<EventHandler>[] { h => accountList.SizeChanged += h, h => accountList.ClientSizeChanged += h, h => accountList.HandleCreated += h })
@@ -101,7 +107,7 @@ public sealed class MainForm : Form
             return row;
         }
         var gameRow = Row("Game", linkBox, launchButton, serversButton, saveFavoriteButton);
-        var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, myRobloxButton, lowCpuBox, antiAfkBox, spotButton);
+        var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, lowCpuBox, antiAfkBox, spotButton);
         accountRow.Padding = new Padding(8, 2, 8, 8);
         linkBox.Margin = new Padding(3, 6, 3, 3);
         lowCpuBox.CheckedChanged += (_, _) => RefreshLive();
@@ -114,7 +120,7 @@ public sealed class MainForm : Form
         afkTimer.Tick += (_, _) => NudgeAll();
         spotButton.Click += async (_, _) => await PickSpotAsync();
         FormClosed += (_, _) => afkTimer.Dispose();
-        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, myRobloxButton, spotButton })
+        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, spotButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; b.Padding = new Padding(6, 2, 6, 2); b.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#444444"); }
         launchButton.BackColor = Accent; launchButton.FlatAppearance.BorderColor = Accent; // the main action
         tips.SetToolTip(linkBox, "Paste a Roblox game or server link. Leave it empty to open Roblox home, or the favorite you picked.");
@@ -125,6 +131,8 @@ public sealed class MainForm : Form
         tips.SetToolTip(removeButton, "Remove the selected account from MeloBlox. Its window keeps running.");
         tips.SetToolTip(rejoinButton, "After a join error, use this instead of Roblox's Retry: restarts the window with this account's own login.");
         tips.SetToolTip(endButton, "Close the selected account's Roblox window.");
+        tips.SetToolTip(hideButton, "Take the selected account's Roblox window off your screen and taskbar. The game keeps running. Double-click the account to show it.");
+        tips.SetToolTip(hideAllButton, "Hide or show every Roblox window MeloBlox opened.");
         tips.SetToolTip(myRobloxButton, "Open Roblox with your own login, separate from the accounts here.");
         tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each. The window you're using always runs at full speed.");
         tips.SetToolTip(spotButton, "Choose a spot for Anti-AFK to click instead of tapping Space. Pick a harmless spot, not a buy or summon button.");
@@ -144,6 +152,17 @@ public sealed class MainForm : Form
         Controls.Add(accountRow);
         Controls.Add(gameRow); // added last = top-most
         Controls.Add(statusLabel);
+
+        WindowHider.ShowAll(); // windows left hidden by a crash
+        FormClosed += (_, _) => { WindowHider.ShowAll(); notify.Dispose(); };
+        hideButton.Click += (_, _) => { if (SelectedAccount is { } a) { SetHidden(a.UserId, !hidden.ContainsKey(a.UserId)); RefreshLive(); } };
+        hideAllButton.Click += (_, _) =>
+        {
+            var hide = tracked.Keys.Any(id => !hidden.ContainsKey(id));
+            foreach (var id in tracked.Keys.ToList()) SetHidden(id, hide);
+            RefreshLive();
+        };
+        notify.BalloonTipClicked += (_, _) => { SetHidden(notifyUser, false); BringToFront(notifyUser); RefreshLive(); };
 
         menu.Items.AddRange([launchItem, endItem, removeItem]);
         accountList.ContextMenuStrip = menu;
@@ -215,9 +234,9 @@ public sealed class MainForm : Form
         var back = selected ? Sel : e.ColumnIndex is 3 or 4 ? Tint : Bg;
         using (var br = new SolidBrush(back)) e.Graphics.FillRectangle(br, e.Bounds);
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.Left;
-        if (e.ColumnIndex >= 3) flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Right;
+        if (e.ColumnIndex is >= 3 and <= 5) flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Right;
         var r = Rectangle.Inflate(e.Bounds, -4, 0);
-        var fore = e.ColumnIndex != 1 ? Color.White : e.SubItem!.Text[0] switch { '●' => Good, '⚠' => Warn, '…' => Warn, _ => Muted };
+        var fore = e.ColumnIndex != 1 ? Color.White : e.SubItem!.Text[0] switch { '●' => Good, '⚠' => Warn, '✖' => Bad, '…' => Warn, _ => Muted };
         TextRenderer.DrawText(e.Graphics, e.SubItem!.Text, accountList.Font, r, fore, flags);
     }
 
@@ -230,6 +249,10 @@ public sealed class MainForm : Form
         var sel = SelectedAccount;
         endItem.Enabled = endButton.Enabled = sel != null && tracked.ContainsKey(sel.UserId);
         rejoinButton.Enabled = sel != null;
+        hideButton.Enabled = endButton.Enabled;
+        hideButton.Text = sel != null && hidden.ContainsKey(sel.UserId) ? "Show" : "Hide";
+        hideAllButton.Enabled = tracked.Count > 0;
+        hideAllButton.Text = tracked.Count > 0 && tracked.Keys.All(hidden.ContainsKey) ? "Show all" : "Hide all";
         launchButton.Enabled = launchItem.Enabled = sel != null;
         var label = sel == null ? "Launch" : $"Launch {sel.DisplayName}";
         if (launchButton.Text != label) launchButton.Text = label;
@@ -244,7 +267,7 @@ public sealed class MainForm : Form
         accountList.Items.Clear();
         foreach (var a in Data.Accounts)
         {
-            var item = new ListViewItem(["", "", "", "", "", "", ""]) { Name = a.UserId.ToString(), Tag = a };
+            var item = new ListViewItem(["", "", "", "", "", "", "", ""]) { Name = a.UserId.ToString(), Tag = a };
             ApplyRow(item, a);
             accountList.Items.Add(item);
             if (item.Name == selKey) item.Selected = true;
@@ -260,8 +283,9 @@ public sealed class MainForm : Form
         item.Group = running ? gRun : gNot;
         item.Text = $"{a.DisplayName} (@{a.Username})";
         var s = item.SubItems;
-        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? "● Running" : starting.Contains(a.UserId) ? "… Starting" : "Not running";
+        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? StateText(a.UserId) : starting.Contains(a.UserId) ? "… Starting" : "Not running";
         s[2].Text = running ? t!.GameName : "";
+        s[6].Text = !running ? "" : hidden.ContainsKey(a.UserId) ? "Hidden" : "Shown";
         if (running && stats.TryGetValue(a.UserId, out var st))
         {
             var up = DateTime.UtcNow - t!.StartedUtc;
@@ -270,6 +294,47 @@ public sealed class MainForm : Form
             s[5].Text = $"{(int)up.TotalHours}:{up:mm\\:ss}";
         }
         else { s[3].Text = s[4].Text = s[5].Text = ""; }
+    }
+
+    string StateText(long userId) => logs.TryGetValue(userId, out var log) ? log.State switch
+    {
+        Core.WindowState.Home => "● Roblox home",
+        Core.WindowState.Joining => "… Joining",
+        Core.WindowState.InGame => "● In game",
+        Core.WindowState.Verify => "⚠ Verification needed",
+        Core.WindowState.VerifyFailed => "⚠ Verification failed",
+        Core.WindowState.Disconnected => $"✖ Disconnected ({log.Reason})",
+        _ => "● Running", // nothing in the log yet
+    } : "● Running";
+
+    /// <summary>The account's Roblox window, hidden or not; zero if it has none (yet).</summary>
+    IntPtr WindowOf(long userId)
+    {
+        if (hidden.TryGetValue(userId, out var h)) return h;
+        if (!tracked.TryGetValue(userId, out var t)) return IntPtr.Zero;
+        try
+        {
+            using var p = Process.GetProcessById(t.Pid);
+            return IsSameProcess(p, t) ? p.MainWindowHandle : IntPtr.Zero;
+        }
+        catch (Exception) { return IntPtr.Zero; } // exited
+    }
+
+    void SetHidden(long userId, bool hide)
+    {
+        if (hide == hidden.ContainsKey(userId)) return;
+        var w = WindowOf(userId);
+        if (!hide) { hidden.Remove(userId); WindowHider.Show(w); }
+        else if (WindowHider.Hide(w)) hidden[userId] = w;
+        else UpdateStatus("That Roblox window isn't ready to hide yet. Try again in a moment.");
+    }
+
+    bool BringToFront(long userId)
+    {
+        var w = WindowOf(userId);
+        if (w == IntPtr.Zero) return false;
+        WindowHider.BringToFront(w);
+        return true;
     }
 
     void UpdateGroupHeaders()
@@ -284,7 +349,7 @@ public sealed class MainForm : Form
     {
         if (tracked.TryGetValue(t.UserId, out var old)) cpuSamples.Remove(old.Pid);
         tracked[t.UserId] = t;
-        joinLogs[t.UserId] = new JoinLog(t.StartedUtc, InstanceTracker.LogsDir);
+        logs[t.UserId] = new WindowLog(t.StartedUtc, InstanceTracker.LogsDir);
         wrongAccount.Remove(t.UserId);
         RefreshLive();
     }
@@ -305,19 +370,32 @@ public sealed class MainForm : Form
     void Drop(long userId)
     {
         if (tracked.Remove(userId, out var t)) { cpuSamples.Remove(t.Pid); lowCpuPids.Remove(t.Pid); }
-        stats.Remove(userId); joinLogs.Remove(userId); wrongAccount.Remove(userId);
+        SetHidden(userId, false); // the account is removed but its window lives on: don't leave it invisible
+        stats.Remove(userId); logs.Remove(userId); wrongAccount.Remove(userId);
+    }
+
+    // Only tells you: the check itself is yours to do, and no window opens by itself
+    void Alert(long userId)
+    {
+        if (tracked.TryGetValue(userId, out var t) && t.Pid == AntiAfk.ForegroundPid()) return; // you're looking at it
+        notifyUser = userId;
+        notify.Visible = true;
+        notify.ShowBalloonTip(10_000, Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "MeloBlox", StateText(userId)[2..] + ". Click to show its window.", ToolTipIcon.Warning);
     }
 
     string GameLabel(long placeId) => Data.Favorites.FirstOrDefault(f => f.PlaceId == placeId)?.Name ?? $"Place {placeId}";
 
     // Roblox windows share one saved login, so a home-screen window can join a game as the last account that signed in.
-    void CheckJoins()
+    void CheckLogs()
     {
-        if (DateTime.UtcNow - lastJoinCheckUtc < TimeSpan.FromSeconds(5)) return;
-        lastJoinCheckUtc = DateTime.UtcNow;
-        foreach (var (userId, log) in joinLogs)
+        if (DateTime.UtcNow - lastLogCheckUtc < TimeSpan.FromSeconds(2)) return;
+        lastLogCheckUtc = DateTime.UtcNow;
+        foreach (var (userId, log) in logs)
         {
-            if (log.ReadNew() is not { } join) continue;
+            var before = log.State;
+            var read = log.ReadNew();
+            if (log.State != before && log.State is (Core.WindowState.Verify or Core.WindowState.VerifyFailed or Core.WindowState.Disconnected)) Alert(userId);
+            if (read is not { } join) continue;
             if (lastTargets.GetValueOrDefault(userId, Launcher.Home) == Launcher.Home)
             {
                 lastTargets[userId] = new LaunchTarget(join.PlaceId); // Rejoin goes straight into the game with this account's own ticket
@@ -353,7 +431,8 @@ public sealed class MainForm : Form
             }
             catch (Exception) { WindowGone(t); } // gone or access denied
         }
-        CheckJoins();
+        CheckLogs();
+        foreach (var (id, w) in hidden.ToList()) if (!WindowHider.IsHidden(w)) SetHidden(id, false); // Roblox showed or replaced it
         foreach (ListViewItem item in accountList.Items)
             if (item.Tag is Account a) ApplyRow(item, a);
         UpdateGroupHeaders();
@@ -426,8 +505,9 @@ public sealed class MainForm : Form
         {
             try
             {
+                if (logs.GetValueOrDefault(t.UserId)?.State is Core.WindowState.Verify or Core.WindowState.VerifyFailed) continue; // never send input to a human check
                 using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) AntiAfk.Nudge(p.MainWindowHandle, afkSpot); // you're using that one: not idle, and a nudge would break a press-and-hold check
+                if (IsSameProcess(p, t) && p.Id != AntiAfk.ForegroundPid()) AntiAfk.Nudge(WindowOf(t.UserId), afkSpot); // you're using that one: not idle, and a nudge would break a press-and-hold check
             }
             catch (Exception) { } // exited: the refresh drops it
         }
@@ -471,28 +551,13 @@ public sealed class MainForm : Form
     }
 
     [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hWnd, string app, string? id);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
 
     // Double-click a row: bring its Roblox window to the front, or launch it into the link box game / selected favorite.
     async Task OpenOrLaunchSelectedAsync()
     {
         if (SelectedAccount is not { } a) return;
-        if (tracked.TryGetValue(a.UserId, out var t))
-        {
-            try
-            {
-                using var p = Process.GetProcessById(t.Pid);
-                if (IsSameProcess(p, t) && p.MainWindowHandle != IntPtr.Zero)
-                {
-                    if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9); // SW_RESTORE
-                    SetForegroundWindow(p.MainWindowHandle);
-                    return;
-                }
-            }
-            catch (Exception) { } // exited: fall through and launch
-        }
+        SetHidden(a.UserId, false);
+        if (BringToFront(a.UserId)) { RefreshLive(); return; }
         var target = LinkParser.Parse(linkBox.Text);
         if (target == null && favoritesList.SelectedItems.Count > 0 && favoritesList.SelectedItems[0].Tag is Favorite f)
             target = new LaunchTarget(f.PlaceId);

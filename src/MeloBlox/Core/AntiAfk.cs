@@ -51,11 +51,13 @@ public static class AntiAfk
         return (w, (int)pid, new Point(c.X, c.Y));
     }
 
-    /// <summary>Focuses <paramref name="window"/>, taps Space (or clicks <paramref name="spot"/>), then puts the previous window, mouse and minimized state back.</summary>
+    /// <summary>Focuses <paramref name="window"/>, taps Space (or clicks <paramref name="spot"/>), then puts the previous window, mouse and minimized or hidden state back.</summary>
     public static void Nudge(IntPtr window, PointF? spot = null)
     {
         if (window == IntPtr.Zero) return;
         var previous = GetForegroundWindow();
+        var wasHidden = WindowHider.IsHidden(window);
+        if (wasHidden) WindowHider.Show(window); // Roblox only takes input in a visible window
         var wasMinimized = IsIconic(window);
         if (wasMinimized) ShowWindow(window, SW_RESTORE);
         TapKey(VK_MENU); // Windows only lets a background app take focus right after a keypress
@@ -68,6 +70,7 @@ public static class AntiAfk
         }
         Thread.Sleep(100);
         if (wasMinimized) ShowWindow(window, SW_MINIMIZE);
+        if (wasHidden) WindowHider.Hide(window);
         if (previous != IntPtr.Zero && previous != window) SetForegroundWindow(previous);
     }
 

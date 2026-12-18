@@ -136,6 +136,23 @@ Closing a Roblox window can also leave Roblox running in the tray by the clock. 
 
 **Don't press Retry or Reconnect.** Instead, select the account in MeloBlox and click **Rejoin**. It closes only that account's window and opens it again with that account's own login, in the same game.
 
+### Hide windows and watch their status
+
+Select an account and click **Hide** to take its Roblox window off your screen and taskbar, or click **Hide all**. The game keeps running. **Double-click the account** to show its window again. Closing MeloBlox shows every hidden window.
+
+The **Status** column shows what each window is doing:
+
+| Status | Meaning |
+|---|---|
+| ● In game / ● Roblox home / … Joining | Nothing to do |
+| ⚠ Verification needed | Roblox is asking you to prove you're human. Show the window and complete it yourself. |
+| ⚠ Verification failed | The check expired or failed. Show the window and try again. |
+| ✖ Disconnected (AFK) | Kicked for being idle. Click **Rejoin**. |
+| ✖ Disconnected (error 276) | The same account joined from somewhere else. Click **Rejoin**. |
+| ⚠ Wrong account | The window joined as another account. Click **Rejoin**. |
+
+When a window disconnects or needs a verification, you also get a Windows notification. Click it to show that window. Anti-AFK shows a hidden window for a moment when it taps, and leaves windows with an open verification alone.
+
 ### End Roblox
 
 Select an account and click **End Roblox** to close its window. MeloBlox only closes windows it opened itself. It never touches your other Roblox windows.
