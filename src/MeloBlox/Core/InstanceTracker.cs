@@ -9,7 +9,7 @@ public record TrackedInstance(long UserId, int Pid, string GameName, DateTime St
 public enum WindowState { Starting, Home, Joining, InGame, Verify, VerifyFailed, Disconnected }
 
 /// <summary>Follows one Roblox window's log: what the window is doing, and which account joined which game.</summary>
-public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0)
+public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0, Func<string, IReadOnlyList<int>?>? usersOf = null)
 {
     static readonly Regex Join = new(@"game_join_loadtime: placeid:(\d+),.*userid:(\d+)", RegexOptions.Compiled);
     static readonly Regex Kicked = new(@"setting replicator disconnect reason to (\d+)", RegexOptions.Compiled);
@@ -36,9 +36,15 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0)
     // Two Roblox copies can start seconds apart (My Roblox, a tray copy), so the time alone can pick the other one's log
     string? Find()
     {
-        var logs = InstanceTracker.LogsFor(startedUtc, logsDir, pid == 0 ? 15 : 60).OrderBy(f => f.CreationTimeUtc).Select(f => f.FullName).ToList();
-        if (pid == 0) return logs.FirstOrDefault();
-        return logs.FirstOrDefault(f => FileUsers.Pids(f).Contains(pid));
+        var unsure = new List<FileInfo>();
+        foreach (var f in InstanceTracker.LogsFor(startedUtc, logsDir, 60).OrderBy(f => f.CreationTimeUtc))
+        {
+            var users = pid == 0 ? null : (usersOf ?? FileUsers.Pids)(f.FullName);
+            if (users == null) unsure.Add(f);
+            else if (users.Contains(pid)) return f.FullName;
+        }
+        // Windows won't say who uses it: the time is right unless two copies started together, and better than no status at all
+        return unsure.FirstOrDefault(f => f.CreationTimeUtc <= startedUtc.AddSeconds(15))?.FullName;
     }
 
     /// <summary>Reads what was written since the last call; returns the newest join in it, or null.</summary>
@@ -189,7 +195,7 @@ public static class InstanceTracker
     public static (int Pid, DateTime StartedUtc, WindowLog Log)? FindHandoffWindow(DateTime launchedUtc, string logsDir, IReadOnlySet<int> known)
     {
         foreach (var log in FindHandoffs(launchedUtc, logsDir))
-        foreach (var pid in FileUsers.Pids(log.Path).Where(p => !known.Contains(p)))
+        foreach (var pid in (FileUsers.Pids(log.Path) ?? []).Where(p => !known.Contains(p)))
             try
             {
                 using var p = Process.GetProcessById(pid);

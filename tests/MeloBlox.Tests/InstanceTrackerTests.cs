@@ -175,7 +175,7 @@ public class InstanceTrackerTests
             var started = DateTime.UtcNow;
             var other = Path.Combine(dir, "1_Player_A_last.log"); // e.g. a tray copy that started at the same moment
             File.WriteAllText(other, "Report game_join_loadtime: placeid:5, join_time:1, userid:99, \n");
-            var log = new WindowLog(started, dir, Environment.ProcessId);
+            var log = new WindowLog(started, dir, 42, f => f.EndsWith("2_Player_B_last.log") ? [42] : [7]);
             async Task<(long, long)?> Read()
             {
                 for (var i = 0; i < 100; i++)
@@ -214,5 +214,44 @@ public class InstanceTrackerTests
             Assert.Equal(7, After(Join("7")));
         }
         finally { File.Delete(f); }
+    }
+
+    [Fact]
+    public async Task WindowLog_WhenWindowsWontSayWhoUsesALog_GoesByTime()
+    {
+        var dir = Directory.CreateTempSubdirectory("meloblox-logs-").FullName;
+        try
+        {
+            var started = DateTime.UtcNow;
+            var mine = Path.Combine(dir, "1_Player_A_last.log");
+            File.WriteAllText(mine, "Report game_join_loadtime: placeid:127, join_time:1, userid:11, \n");
+            var late = Path.Combine(dir, "2_Player_B_last.log"); // another window's, 30 seconds later
+            File.WriteAllText(late, "\n");
+            File.SetCreationTimeUtc(late, started.AddSeconds(30));
+            async Task<bool> Finds(WindowLog log)
+            {
+                for (var i = 0; i < 40 && !log.Found; i++) { log.ReadNew(); await Task.Delay(25); }
+                return log.Found;
+            }
+            var blind = new WindowLog(started, dir, 42, _ => null);
+            Assert.True(await Finds(blind));
+            Assert.Equal(WindowState.InGame, blind.State);
+            File.Delete(mine);
+            Assert.False(await Finds(new WindowLog(started, dir, 42, _ => null))); // never the other window's
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void FileUsers_ListsWhoHasAFileOpen()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            Assert.Empty(FileUsers.Pids(path)!);
+            using (File.Open(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) Assert.Contains(Environment.ProcessId, FileUsers.Pids(path)!);
+            Assert.Empty(FileUsers.Pids(path + ".missing")!);
+        }
+        finally { File.Delete(path); }
     }
 }
