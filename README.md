@@ -4,9 +4,11 @@ Run several Roblox accounts at the same time, each in its own window, from one s
 
 - Add accounts through a built-in Roblox login window
 - Launch several accounts at once, into Roblox home, a game, a favorite or a specific server
-- See every running window with its game, CPU, memory and running time
-- Fix "wrong account after an error" with one click (**Rejoin**)
+- See every running window with its live status, game, CPU, memory and running time
+- **Hide** the Roblox windows and get a Windows notification when one disconnects or needs a verification
+- Fix a disconnected or wrong account by double-clicking it
 - Optional **Low CPU** and **Anti-AFK**
+- Remembers your settings, and finds its open windows again after a restart
 
 > MeloBlox is a fan-made tool and is not affiliated with or endorsed by Roblox Corporation.
 
@@ -20,6 +22,7 @@ Run several Roblox accounts at the same time, each in its own window, from one s
 - [Guide](#guide)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and safety](#privacy-and-safety)
+- [How several windows work](#how-several-windows-work)
 - [Build from source](#build-from-source)
 
 ---
@@ -53,36 +56,46 @@ That's it. Read on for the details.
 ## The main window
 
 ```
-┌ Game    [ paste a game link…        ] [Launch NotMeloBlox2] [Servers…] [Save as favorite] ┐
-│ Account [Add account] [Remove account] [Rejoin] [End Roblox] [My Roblox] ☐ Low CPU ☐ Anti-AFK │
-├──────────────────────────────────────────────────────────────────────────┬───────────────┤
-│ Account        Status        Game           CPU    Memory   Running time │ Favorites     │
-│ Running (2)                                                               │ Grow a Garden │
-│ Alt1           ● Running     Grow a Garden  9.9%   1033 MB  0:51:00       │ Fisch         │
-│ Alt2           ● Running     Roblox home   10.5%   1291 MB  0:12:00       │               │
-│ Not running (1)                                                           │               │
-│ Alt3           Not running                                                │               │
-├──────────────────────────────────────────────────────────────────────────┴───────────────┤
-│ Select an account, then Launch (or double-click it)  |  Multi-launch on                   │
-└──────────────────────────────────────────────────────────────────────────────────────────┘
+Game     [ paste a game link… ]  [Launch Alt2]  [Servers…]  [Save as favorite]
+Account  [Add account] [Remove account] [Rejoin] [End Roblox] [Hide] [Hide all] [My Roblox]
+         ☐ Low CPU  ☐ Anti-AFK  [Set click spot]
+──────────────────────────────────────────────────────────────────────────────────────────────
+Account      Status                  Game            CPU    Memory    Running time  Window
+Running (2)
+  Alt1       ● In game               Grow a Garden   9.9%   1033 MB   0:51:00       Hidden
+  Alt2       ⚠ Verification needed   Roblox home    10.5%   1291 MB   0:12:00       Shown
+Not running (2)
+  Alt3       … Queued
+  Alt4       Not running
+──────────────────────────────────────────────────────────────────────────────────────────────
+Alt3 is next. Waiting for Alt2's verification: complete it, or End Roblox on it to skip it  |  Multi-launch on
 ```
+
+Your favorites are listed on the right.
 
 | Part | What it does |
 |---|---|
 | **Game row** | Choose where the selected account goes: paste a link, or leave it empty for Roblox home. |
-| **Account row** | Add, remove, rejoin or close accounts, plus your own Roblox, Low CPU, Anti-AFK and its click spot. |
+| **Account row** | Add, remove, rejoin, close or hide accounts, plus your own Roblox, Low CPU, Anti-AFK and its click spot. |
 | **Account list** | Every account, grouped into Running and Not running. |
 | **Favorites** | Games you saved. Double-click one to launch the selected account in it. |
 | **Bottom line** | What MeloBlox is doing, any error, and whether multi-launch is on. |
 
-**Status colors**
+**What the status means**
 
-| Status | Meaning |
-|---|---|
-| ● **Running** (green) | The account's Roblox window is open. |
-| … **Starting** (amber) | Waiting its turn in the launch queue, or opening. |
-| ⚠ **Sign in again** (amber) | The saved login expired. Click **Add account** and sign in to it again. |
-| **Not running** (grey) | No window open for this account. |
+| Status | Meaning | What to do |
+|---|---|---|
+| ● **In game** / ● **Roblox home** / … **Joining** | Everything is fine. | Nothing |
+| … **Queued** | Waiting its turn to launch. | Nothing, or click **Cancel launch** |
+| … **Starting** | Its window is opening. | Nothing |
+| ⚠ **Verification needed** | Roblox wants you to prove you're human. | Show the window and complete it yourself |
+| ⚠ **Verification failed** | The check expired or failed. | Double-click the account to rejoin |
+| ⚠ **Wrong account** | The window joined as another account. | Double-click the account to rejoin |
+| ✖ **Disconnected (AFK)** | Kicked for being idle. | Double-click the account to rejoin |
+| ✖ **Disconnected (error 276)** | The same account joined from somewhere else. | Double-click the account to rejoin |
+| ⚠ **Sign in again** | The saved login expired. | Click **Add account** and sign in to it again |
+| ● **Status unknown** | MeloBlox can't read this window's state. | Look at the window yourself |
+| **Not running** | No window open for this account. | Launch it when you want to play |
 
 Hover over any button to see what it does.
 
@@ -109,8 +122,9 @@ Select an account, then:
 | Join a private server | Paste the private server link and click **Launch**. |
 | Join a game you saved | Double-click it in **Favorites**. |
 | Bring a running window to the front | Double-click the account. |
+| Restart a disconnected or wrong account | Double-click the account. |
 
-**Launch queue:** launches are spaced **20 seconds apart** so Roblox doesn't ask you to prove you're human. You can click several accounts quickly. Each waits its turn (**… Queued**), and the bottom line shows the countdown. To take one out of the queue, select it and click **Cancel launch**.
+**Launch queue:** launches are spaced at least **20 seconds apart**, to lower the chance that Roblox asks you to prove you're human. You can launch several accounts right after each other. Each waits its turn (**… Queued**), and the bottom line shows the countdown. To take one out of the queue, select it and click **Cancel launch**.
 
 **One window per account:** the same account can't run in two windows, because games kick you for that ("save was updated from another server"). MeloBlox stops you from doing it by accident.
 
@@ -134,26 +148,17 @@ The same can happen when you open several accounts on Roblox's home screen and p
 
 Closing a Roblox window can also leave Roblox running in the tray by the clock. That copy belongs to no MeloBlox account and opens as the last one that signed in, which disconnects that account (*Error 276*). Right-click the tray icon and quit it.
 
-**Don't press Retry or Reconnect.** Instead, select the account in MeloBlox and click **Rejoin**. It closes only that account's window and opens it again with that account's own login, in the same game.
+**Don't press Retry or Reconnect.** Instead, double-click the account in MeloBlox, or select it and click **Rejoin**. It closes only that account's window and opens it again with that account's own login, in the same game.
 
 ### Hide windows and watch their status
 
 Select an account and click **Hide** to take its Roblox window off your screen and taskbar, or click **Hide all**. The game keeps running. **Double-click the account** to show its window again. If the account was disconnected, failed a verification or joined as the wrong account, double-clicking rejoins it instead. Closing MeloBlox shows every hidden window.
 
-The **Status** column shows what each window is doing:
-
-| Status | Meaning |
-|---|---|
-| ● In game / ● Roblox home / … Joining | Nothing to do |
-| ⚠ Verification needed | Roblox is asking you to prove you're human. Show the window and complete it yourself. |
-| ⚠ Verification failed | The check expired or failed. Click **Rejoin**. |
-| ✖ Disconnected (AFK) | Kicked for being idle. Click **Rejoin**. |
-| ✖ Disconnected (error 276) | The same account joined from somewhere else. Click **Rejoin**. |
-| ⚠ Wrong account | The window joined as another account. Click **Rejoin**. |
+The **Status** column shows what each window is doing. See [what the status means](#the-main-window).
 
 When a window disconnects, needs a verification or joins as the wrong account, you also get a Windows notification. Click it to show that window, or to rejoin if that is what it needs.
 
-MeloBlox starts accounts **one at a time**. The next one waits until the last one has joined and no verification is open, so a new window never pops up on top of a check. Anti-AFK shows a hidden window for a moment when it taps, and leaves windows with an open verification alone.
+MeloBlox starts accounts **one at a time**. The next one waits until the last one has opened and no verification is open, so a new launch doesn't pop up on top of a check. If you don't want to complete a check, click **End Roblox** on that account and the queue moves on. Anti-AFK shows a hidden window for a moment when it taps, and leaves windows with an open verification alone.
 
 ### End Roblox
 
@@ -167,17 +172,18 @@ Tip: always start **MeloBlox first**, then open your own Roblox. If Roblox is op
 
 ### Low CPU
 
-Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited to 2 CPU cores each. That's handy when several windows are idle. The window you're using always runs at full speed. Untick it to put them back to normal.
+Tick **Low CPU** to run MeloBlox's Roblox windows at a lower priority, limited to 2 CPU cores each. That's handy when several windows are idle. The window you're using, and any window that is joining or has a verification open, runs at full speed. Untick it, or close MeloBlox, to put the windows back to the settings they had.
 
 ### Anti-AFK
 
 Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each of its windows, so games don't kick you for being idle.
 
-- **Click instead of Space:** click **Set click spot**, then within 5 seconds point your mouse at a harmless spot inside one of MeloBlox's Roblox windows (empty ground, not a buy or summon button). Every window in that same game gets clicked at that relative spot; windows in other games get a Space tap. Click **Clear click spot** to go back to Space.
+- **Click instead of Space:** join a game, click **Set click spot**, then within 5 seconds point your mouse at a harmless spot inside that window (empty ground, not a buy or summon button). Every window in that same game gets clicked at that relative spot; windows in other games get a Space tap. Click **Clear click spot** to go back to Space.
 - It waits for a 5-second pause in your typing and mouse use. If it's running late, a 1-second pause is enough, so your other accounts aren't kicked while you play one.
 - MeloBlox remembers Low CPU, Anti-AFK and the click spot for next time.
 - It only touches windows MeloBlox opened.
-- It never touches the window you have in front, so it can't break a "Press and hold" check.
+- It never touches the window you have in front, so it can't break a "Press and hold" check there. When you leave the PC, put MeloBlox in front, or the Roblox window in front gets kicked for being idle.
+- It can't tap while the PC is asleep or locked.
 - Use it sparingly. Long, constant idling across many accounts is the kind of pattern Roblox may flag.
 
 ---
@@ -202,6 +208,12 @@ Roblox wants a human check for that account. Click **Add account**, sign in to t
 **"Roblox refused the launch (error 403: User is moderated)"**
 Roblox has put a moderation action (warning or ban) on that account. Sign in at roblox.com in a browser to see the notice and what to do. MeloBlox can't launch it until Roblox lifts it.
 
+**The next account doesn't launch**
+Look at the bottom line: it says what MeloBlox is waiting for, usually a verification in another window. Complete that check, or click **End Roblox** on that account to skip it.
+
+**Can I stop Roblox's verifications?**
+No. Roblox decides when to show them, sometimes in the middle of a game, and MeloBlox won't solve or avoid them. Launching and rejoining less often may help. If you leave accounts running while you're away, one that gets a verification will probably stop until you complete it.
+
 **"Roblox is rate-limiting"**
 Too many requests in a short time. Wait a minute and try again.
 
@@ -224,7 +236,13 @@ It's already running. Check the taskbar.
 - **Your logins stay on your PC.** They are encrypted with Windows' own protection (DPAPI) and can only be read by your Windows user on this PC. Copying the data file to another PC won't work. Add the accounts again there.
 - **MeloBlox talks only to Roblox.** No analytics, no servers of its own.
 - **Never share your login or `.ROBLOSECURITY` cookie** with anyone, including someone claiming to "fix" MeloBlox.
-- **Use at your own risk.** Running several of your own accounts is a common use, but Roblox decides what is allowed on its platform. Follow the [Roblox Terms of Use](https://en.help.roblox.com/hc/articles/115004647846). MeloBlox has no cheats, bots or ban-evasion features and won't get around Roblox's checks.
+- **Use at your own risk.** Roblox doesn't officially support running several copies at once and decides what is allowed on its platform, so it carries some risk. Some games also ban AFK play. Follow the [Roblox Terms of Use](https://en.help.roblox.com/hc/articles/115004647846). MeloBlox has no cheats, bots or ban-evasion features and won't get around Roblox's checks.
+
+---
+
+## How several windows work
+
+Roblox normally allows one copy at a time: each copy looks for a named Windows lock, and a new copy makes the old one close. MeloBlox takes that lock first, so no Roblox copy can use it to close another. That's why MeloBlox has to be open before Roblox. It doesn't change Roblox's files or memory.
 
 ---
 
