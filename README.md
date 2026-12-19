@@ -6,6 +6,7 @@ Run several Roblox accounts at the same time, each in its own window, from one s
 - Launch several accounts at once, into Roblox home, a game, a favorite or a specific server
 - See every running window with its live status, game, CPU, memory and running time
 - **Hide** the Roblox windows and get a Windows notification when one disconnects or needs a verification
+- Optional **Discord** alerts, plus one message that shows every account's status and running time
 - Fix a disconnected or wrong account by double-clicking it
 - Optional **Low CPU** and **Anti-AFK**
 - Remembers your settings, and finds its open windows again after a restart
@@ -58,7 +59,7 @@ That's it. Read on for the details.
 ```
 Game     [ paste a game link… ]  [Launch Alt2]  [Servers…]  [Save as favorite]
 Account  [Add account] [Remove account] [Rejoin] [End Roblox] [Hide] [Hide all] [My Roblox]
-         ☐ Low CPU  ☐ Anti-AFK  [Set click spot]
+         ☐ Low CPU  ☐ Anti-AFK  [Set click spot]  [Discord]
 ──────────────────────────────────────────────────────────────────────────────────────────────
 Account      Status                  Game            CPU    Memory    Running time  Window
 Running (2)
@@ -76,7 +77,7 @@ Your favorites are listed on the right.
 | Part | What it does |
 |---|---|
 | **Game row** | Choose where the selected account goes: paste a link, or leave it empty for Roblox home. |
-| **Account row** | Add, remove, rejoin, close or hide accounts, plus your own Roblox, Low CPU, Anti-AFK and its click spot. |
+| **Account row** | Add, remove, rejoin, close or hide accounts, plus your own Roblox, Low CPU, Anti-AFK and its click spot, and Discord alerts. |
 | **Account list** | Every account, grouped into Running and Not running. |
 | **Favorites** | Games you saved. Double-click one to launch the selected account in it. |
 | **Bottom line** | What MeloBlox is doing, any error, and whether multi-launch is on. |
@@ -186,6 +187,29 @@ Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each o
 - It can't tap while the PC is asleep or locked.
 - Use it sparingly. Long, constant idling across many accounts is the kind of pattern Roblox may flag.
 
+### Discord alerts and status
+
+MeloBlox can post to a Discord channel through a webhook:
+
+- **Alerts** when an account needs a verification, fails one, disconnects or joins as the wrong account. If your internet is down, they are sent when it's back.
+- **One status message** with every account's status, game and running time. MeloBlox edits it about once a minute, without notifying you.
+
+To set it up:
+
+1. In Discord, make a **private** text channel. Anyone in it can see your account names.
+2. Open the channel's settings, then **Integrations > Webhooks > New Webhook > Copy Webhook URL**.
+3. In MeloBlox, click **Discord**, paste the link and click **OK**. A test message appears in the channel.
+4. For alerts on your phone, set that channel's notifications to **All Messages**. Pin the status message so it's easy to find.
+
+Click **Discord ✓** to disconnect.
+
+Good to know:
+
+- **Keep the webhook link secret.** Anyone who has it can post in your channel. If it leaks, delete the webhook in Discord.
+- Your PC must be on with MeloBlox open. If the status message says it was updated more than a few minutes ago, one of them has stopped.
+- A window that closes completely gets no alert. It shows as **Not running** in the status message.
+- It only sends messages. You can't rejoin or complete a verification from Discord.
+
 ---
 
 ## Troubleshooting
@@ -234,7 +258,7 @@ It's already running. Check the taskbar.
 ## Privacy and safety
 
 - **Your logins stay on your PC.** They are encrypted with Windows' own protection (DPAPI) and can only be read by your Windows user on this PC. Copying the data file to another PC won't work. Add the accounts again there.
-- **MeloBlox talks only to Roblox.** No analytics, no servers of its own.
+- **MeloBlox talks only to Roblox**, and to Discord if you connect it. Discord gets your account names, status, games and running times, never your logins. No analytics, no servers of its own.
 - **Never share your login or `.ROBLOSECURITY` cookie** with anyone, including someone claiming to "fix" MeloBlox.
 - **Use at your own risk.** Roblox doesn't officially support running several copies at once and decides what is allowed on its platform, so it carries some risk. Some games also ban AFK play. Follow the [Roblox Terms of Use](https://en.help.roblox.com/hc/articles/115004647846). MeloBlox has no cheats, bots or ban-evasion features and won't get around Roblox's checks.
 
@@ -262,7 +286,7 @@ powershell -File packaging\publish.ps1        # build dist\MeloBlox.zip (self-co
 
 | Folder | Contents |
 |---|---|
-| `src/MeloBlox/Core` | Roblox API calls, launching, multi-launch lock, encrypted storage, CPU and Anti-AFK helpers |
+| `src/MeloBlox/Core` | Roblox API calls, launching, multi-launch lock, encrypted storage, Discord webhook, CPU and Anti-AFK helpers |
 | `src/MeloBlox/UI` | The main window, login window and server list |
 | `tests/MeloBlox.Tests` | Unit tests (xUnit) |
 | `packaging` | Build script and the `README.txt` that ships in the zip |

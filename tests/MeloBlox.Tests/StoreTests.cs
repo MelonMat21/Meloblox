@@ -44,9 +44,10 @@ public sealed class StoreTests : IDisposable
         try
         {
             var window = new TrackedInstance(1, 42, "Game", new DateTime(2026, 1, 1, 12, 0, 0, 123, DateTimeKind.Utc), new LaunchTarget(5, LinkCode: "x"));
-            new Store(path).Save(new AppData { LowCpu = true, AntiAfk = true, AfkSpot = new PointF(0.25f, 0.5f), AfkSpotPlace = 7, Windows = { window } });
+            new Store(path).Save(new AppData { LowCpu = true, AntiAfk = true, AfkSpot = new PointF(0.25f, 0.5f), AfkSpotPlace = 7, Windows = { window }, ProtectedDiscord = "p", DiscordMessage = ulong.MaxValue });
             var back = new Store(path).Load();
             Assert.True(back.LowCpu && back.AntiAfk);
+            Assert.Equal(("p", ulong.MaxValue), (back.ProtectedDiscord, back.DiscordMessage));
             Assert.Equal(new PointF(0.25f, 0.5f), back.AfkSpot);
             Assert.Equal(window, Assert.Single(back.Windows));
         }

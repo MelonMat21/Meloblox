@@ -47,6 +47,8 @@ public sealed class MainForm : Form
     readonly CpuLimiter cpuLimiter = new();
     readonly CheckBox antiAfkBox = new() { Text = "Anti-AFK", AutoSize = true, ForeColor = Color.White, Padding = new Padding(4, 4, 0, 0) };
     readonly Button spotButton = new() { Text = "Set click spot", AutoSize = true };
+    readonly Button discordButton = new() { Text = "Discord", AutoSize = true };
+    DiscordWebhook? discord;
     PointF? afkSpot; // where Anti-AFK clicks, as a fraction of the window; null = tap Space
     readonly System.Windows.Forms.Timer afkTimer = new() { Interval = (int)AntiAfk.Interval.TotalMilliseconds };
     readonly ListView accountList = new()
@@ -112,7 +114,7 @@ public sealed class MainForm : Form
             return row;
         }
         var gameRow = Row("Game", linkBox, launchButton, serversButton, saveFavoriteButton);
-        var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, lowCpuBox, antiAfkBox, spotButton);
+        var accountRow = Row("Account", addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, lowCpuBox, antiAfkBox, spotButton, discordButton);
         accountRow.Padding = new Padding(8, 2, 8, 8);
         linkBox.Margin = new Padding(3, 6, 3, 3);
         lowCpuBox.CheckedChanged += (_, _) => { Data.LowCpu = lowCpuBox.Checked; Save(tell: false); RefreshLive(); };
@@ -126,8 +128,9 @@ public sealed class MainForm : Form
         };
         afkTimer.Tick += async (_, _) => await NudgeAllAsync();
         spotButton.Click += async (_, _) => await PickSpotAsync();
+        discordButton.Click += async (_, _) => await ConnectDiscordAsync();
         FormClosed += (_, _) => afkTimer.Dispose();
-        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, spotButton })
+        foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, spotButton, discordButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; b.Padding = new Padding(6, 2, 6, 2); b.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#444444"); }
         launchButton.BackColor = Accent; launchButton.FlatAppearance.BorderColor = Accent; // the main action
         tips.SetToolTip(linkBox, "Paste a Roblox game or server link. Leave it empty to open Roblox home, or the favorite you picked.");
@@ -143,6 +146,7 @@ public sealed class MainForm : Form
         tips.SetToolTip(myRobloxButton, "Open Roblox with your own login, separate from the accounts here.");
         tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each. The window you're using always runs at full speed.");
         tips.SetToolTip(spotButton, "Choose a spot for Anti-AFK to click instead of tapping Space. Pick a harmless spot, not a buy or summon button.");
+        tips.SetToolTip(discordButton, "Get a Discord message when an account needs you, plus one message that shows every account's status and running time. ✓ = connected; click again to disconnect.");
         tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space (or click your chosen spot) in each window so games don't kick you for being idle. Waits for a 5-second pause in your typing and mouse use (1 second if it's running late) and never touches the window you have in front.");
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
@@ -225,11 +229,17 @@ public sealed class MainForm : Form
         accountList.Groups.AddRange([gRun, gNot]);
         refreshTimer.Tick += (_, _) => RefreshLive();
         refreshTimer.Start();
-        FormClosed += (_, _) => refreshTimer.Dispose();
+        FormClosed += (_, _) => { refreshTimer.Dispose(); discord?.Dispose(); };
 
         UpdateEnabled();
         RefreshAccountRows();
         RefreshFavorites();
+        if (Data.ProtectedDiscord is { } saved)
+        {
+            try { discord = new DiscordWebhook(Store.Unprotect(saved), Data.DiscordMessage); }
+            catch (Exception) { } // saved by another Windows user or PC: connect again
+        }
+        ShowDiscordState();
         PickUpOpenWindows();
         afkSpot = Data.AfkSpot;
         if (afkSpot != null) spotButton.Text = "Clear click spot";
@@ -299,6 +309,12 @@ public sealed class MainForm : Form
         accountList.EndUpdate();
     }
 
+    string StatusOf(Account a)
+    {
+        var running = tracked.ContainsKey(a.UserId);
+        return a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? StateText(a.UserId) : queued.ContainsKey(a.UserId) ? "… Queued" : IsStarting(a.UserId) ? "… Starting" : "Not running";
+    }
+
     /// <summary>Sets one row's cells and group from tracked state, in place.</summary>
     void ApplyRow(ListViewItem item, Account a)
     {
@@ -306,7 +322,7 @@ public sealed class MainForm : Form
         item.Group = running ? gRun : gNot;
         item.Text = $"{a.DisplayName} (@{a.Username})";
         var s = item.SubItems;
-        s[1].Text = a.NeedsRelogin ? "⚠ Sign in again" : running && wrongAccount.Contains(a.UserId) ? "⚠ Wrong account" : running ? StateText(a.UserId) : queued.ContainsKey(a.UserId) ? "… Queued" : IsStarting(a.UserId) ? "… Starting" : "Not running";
+        s[1].Text = StatusOf(a);
         s[2].Text = running ? t!.GameName : "";
         s[6].Text = !running ? "" : hidden.ContainsKey(a.UserId) ? "Hidden" : "Shown";
         if (running && stats.TryGetValue(a.UserId, out var st))
@@ -485,10 +501,71 @@ public sealed class MainForm : Form
     // Only tells you: the check itself is yours to do, and no window opens by itself
     void Alert(long userId, string what)
     {
+        discord?.Alert($"⚠ {DiscordWebhook.Plain(NameOf(userId))}: {what}. " + (NeedsRejoin(userId) ? "Double-click it in MeloBlox to rejoin." : "Complete it yourself in its Roblox window."), DateTime.UtcNow);
         if (tracked.TryGetValue(userId, out var t) && t.Pid == AntiAfk.ForegroundPid()) return; // you're looking at it
         notifyUser = userId;
         notify.Visible = true;
         notify.ShowBalloonTip(10_000, Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "MeloBlox", what + (NeedsRejoin(userId) ? ". Click to rejoin. Don't use Roblox's Reconnect." : ". Click to show its window."), ToolTipIcon.Warning);
+    }
+
+    string DiscordStatus() => "**MeloBlox**\n" + string.Join("\n", Data.Accounts.Select(a =>
+    {
+        var line = $"{StatusOf(a)} · {DiscordWebhook.Plain(a.DisplayName)}";
+        if (!tracked.TryGetValue(a.UserId, out var t)) return line;
+        var up = DateTime.UtcNow - t.StartedUtc;
+        return $"{line} · {DiscordWebhook.Plain(t.GameName)} · {(int)up.TotalHours}h {up.Minutes}m";
+    }));
+
+    async Task SendDiscordAsync()
+    {
+        if (discord is not { } d) return;
+        await d.SendAsync(DiscordStatus(), DateTime.UtcNow);
+        if (d != discord || IsDisposed) return; // disconnected meanwhile
+        if (d.Gone)
+        {
+            DisconnectDiscord();
+            UpdateStatus("Discord no longer accepts that webhook link, so alerts are off. Click Discord to set it up again");
+        }
+        else if (Data.DiscordMessage != d.StatusMessage) { Data.DiscordMessage = d.StatusMessage; Save(tell: false); }
+    }
+
+    void ShowDiscordState() => discordButton.Text = discord == null ? "Discord" : "Discord ✓";
+
+    void DisconnectDiscord()
+    {
+        discord?.Dispose(); discord = null;
+        Data.ProtectedDiscord = null; Data.DiscordMessage = 0; Save(tell: false);
+        ShowDiscordState();
+    }
+
+    async Task ConnectDiscordAsync()
+    {
+        if (discord != null)
+        {
+            if (MessageBox.Show(this, "Stop sending alerts and status to Discord?", "Disconnect Discord", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            DisconnectDiscord(); UpdateStatus("Discord disconnected");
+            return;
+        }
+        if (Prompt("Paste your Discord webhook link", "", secret: true) is not { } text) return;
+        if (DiscordWebhook.Parse(text) is not { } link) { UpdateStatus("Not a Discord webhook link. In Discord: channel settings > Integrations > Webhooks > Copy Webhook URL"); return; }
+        discordButton.Enabled = false;
+        try
+        {
+            var d = new DiscordWebhook(link);
+            d.Alert("MeloBlox is connected. You'll get a message like this when an account needs you.", DateTime.UtcNow);
+            var sent = await d.SendAsync(DiscordStatus(), DateTime.UtcNow);
+            if (IsDisposed || !sent)
+            {
+                d.Dispose();
+                if (!IsDisposed) UpdateStatus(d.Gone ? "Discord doesn't know that webhook. Copy its link again" : "Couldn't post to Discord. Check your connection, and that the webhook is for a normal text channel");
+                return;
+            }
+            discord = d;
+            Data.ProtectedDiscord = Store.Protect(link); Data.DiscordMessage = d.StatusMessage;
+            ShowDiscordState();
+            UpdateStatus(Save() ? "Discord connected. Check the channel for a test message" : "Discord connected until you close MeloBlox");
+        }
+        finally { discordButton.Enabled = true; }
     }
 
     string GameLabel(long placeId) => Data.Favorites.FirstOrDefault(f => f.PlaceId == placeId)?.Name ?? $"Place {placeId}";
@@ -544,6 +621,7 @@ public sealed class MainForm : Form
             catch (Exception) { } // Windows wouldn't let us read it this time, but it's still running
         }
         CheckLogs();
+        _ = SendDiscordAsync();
         if (!nudging) foreach (var (id, w) in hidden.ToList()) if (!WindowHider.IsHidden(w)) SetHidden(id, false); // Roblox showed or replaced it
         foreach (ListViewItem item in accountList.Items)
             if (item.Tag is Account a) ApplyRow(item, a);
@@ -952,7 +1030,7 @@ public sealed class MainForm : Form
     {
         if (ReadOnly || LinkParser.Parse(linkBox.Text) is not { PlaceId: > 0 } t) return;
         if (Data.Favorites.Any(f => f.PlaceId == t.PlaceId)) { UpdateStatus("Already a favorite"); return; }
-        var name = PromptName($"Place {t.PlaceId}");
+        var name = Prompt("Favorite name", $"Place {t.PlaceId}");
         if (string.IsNullOrWhiteSpace(name)) return;
         Data.Favorites.Add(new Favorite(t.PlaceId, name.Trim()));
         if (!Save()) Data.Favorites.RemoveAt(Data.Favorites.Count - 1);
@@ -968,14 +1046,14 @@ public sealed class MainForm : Form
         RefreshFavorites();
     }
 
-    string? PromptName(string def)
+    string? Prompt(string title, string def, bool secret = false)
     {
         using var dlg = new Form
         {
-            Text = "Favorite name", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
             MaximizeBox = false, MinimizeBox = false, ClientSize = LogicalToDeviceUnits(new Size(300, 80)), BackColor = Bg, ForeColor = Color.White,
         };
-        var box = new TextBox { Text = def, Left = LogicalToDeviceUnits(10), Top = LogicalToDeviceUnits(10), Width = LogicalToDeviceUnits(280), BackColor = Head, ForeColor = Color.White };
+        var box = new TextBox { Text = def, Left = LogicalToDeviceUnits(10), Top = LogicalToDeviceUnits(10), Width = LogicalToDeviceUnits(280), BackColor = Head, ForeColor = Color.White, UseSystemPasswordChar = secret };
         var ok = new Button { Text = "OK", Left = LogicalToDeviceUnits(130), Top = LogicalToDeviceUnits(44), AutoSize = true, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "Cancel", Left = LogicalToDeviceUnits(215), Top = LogicalToDeviceUnits(44), AutoSize = true, DialogResult = DialogResult.Cancel };
         dlg.Controls.AddRange([box, ok, cancel]);

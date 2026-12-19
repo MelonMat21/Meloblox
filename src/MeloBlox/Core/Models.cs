@@ -19,6 +19,9 @@ public class AppData
     public long AfkSpotPlace { get; set; }
     /// <summary>The Roblox windows MeloBlox has open, so it finds them again after a restart.</summary>
     public List<TrackedInstance> Windows { get; set; } = new();
+    /// <summary>The Discord webhook link, protected like a cookie: anyone who has it can post in that channel. Null = not connected.</summary>
+    public string? ProtectedDiscord { get; set; }
+    public ulong DiscordMessage { get; set; }
 }
 
 public record ServerInfo(string JobId, int Playing, int MaxPlayers, int? Ping);
