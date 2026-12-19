@@ -3,6 +3,9 @@ using System.Web;
 
 namespace MeloBlox.Core;
 
+/// <summary>This account needs a Roblox version that isn't installed, and Roblox's installer closes every open Roblox window.</summary>
+public class UpdateWouldCloseWindowsException() : Exception("Roblox needs an update first");
+
 public static class Launcher
 {
     /// <summary>No game: opens the Roblox app home screen signed in, so the user picks a game there.</summary>
@@ -23,7 +26,17 @@ public static class Launcher
     /// without it Roblox's "NoReload" check hands off to an already-open Roblox home window and exits.</summary>
     public static string MyRobloxUri(long launchTimeMs) => $"roblox-player:1+launchmode:app+launchtime:{launchTimeMs}";
 
-    public static void LaunchMyRoblox() => Launch(MyRobloxUri(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))?.Dispose();
+    /// <summary>Your own login's channel isn't known, so this starts the version that matches the saved one: the registered version may belong to another account.</summary>
+    public static async Task LaunchMyRobloxAsync(RobloxApi api)
+    {
+        string saved;
+        using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ChannelKey)) saved = key?.GetValue(ChannelValue) as string ?? "";
+        var player = await api.GetChannelVersionAsync(saved);
+        Launch(MyRobloxUri(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), player)?.Dispose();
+    }
+
+    // Roblox's own setting: the channel a starting player checks for updates. One per PC, overwritten by every account that signs in.
+    const string ChannelKey = @"Software\ROBLOX Corporation\Environments\RobloxPlayer\Channel", ChannelValue = "www.roblox.com";
 
     /// <summary>Gap between MeloBlox launches: bursts of logins make Roblox show its "confirm you're human" check.</summary>
     public static readonly TimeSpan LaunchGap = TimeSpan.FromSeconds(20);
@@ -44,15 +57,31 @@ public static class Launcher
 
     // Start the registered Roblox player directly (what Windows' link handler runs); fall back to the shell if it isn't registered.
     /// <returns>The Roblox process it started, or null when Windows' link handler did it.</returns>
-    public static Process? Launch(string uri)
+    public static Process? Launch(string uri, PlayerVersion? player = null)
     {
         using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"roblox-player\shell\open\command");
         var versions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "Versions");
-        var exe = FindPlayer(ExeFromCommand(key?.GetValue("") as string), versions);
+        var exe = ChoosePlayer(ExeFromCommand(key?.GetValue("") as string), versions, player, InstanceTracker.RobloxPids().Count > 0);
+        if (player != null)
+        {
+            using var channel = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(ChannelKey);
+            channel.SetValue(ChannelValue, player.Channel);
+        }
         if (exe != null) return Process.Start(new ProcessStartInfo(exe) { ArgumentList = { uri }, UseShellExecute = false });
         if (key == null) throw new FileNotFoundException("Roblox is not installed");
         Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
         return null;
+    }
+
+    /// <summary>The account's own version. With another one, or another account's channel, Roblox runs its installer, which closes every open
+    /// Roblox window: so if it isn't installed, only go on (and let Roblox install it) when nothing is open.</summary>
+    public static string? ChoosePlayer(string? registered, string versionsDir, PlayerVersion? player, bool robloxOpen)
+    {
+        var any = FindPlayer(registered, versionsDir);
+        if (player == null || any == null) return any;
+        var own = Path.Combine(versionsDir, player.Version, "RobloxPlayerBeta.exe");
+        if (File.Exists(own)) return own;
+        return robloxOpen ? throw new UpdateWouldCloseWindowsException() : any;
     }
 
     /// <summary>The registered player if it exists; else the newest installed RobloxPlayerBeta.exe

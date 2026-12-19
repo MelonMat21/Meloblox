@@ -212,7 +212,7 @@ public sealed class MainForm : Form
         accountList.DrawSubItem += DrawSubItem;
         accountList.SelectedIndexChanged += (_, _) => UpdateEnabled();
         addButton.Click += async (_, _) => await AddAccountAsync();
-        myRobloxButton.Click += (_, _) => OpenMyRoblox();
+        myRobloxButton.Click += async (_, _) => await OpenMyRobloxAsync();
         removeButton.Click += (_, _) => RemoveSelected();
         rejoinButton.Click += async (_, _) => { if (SelectedAccount is { } a) await RejoinAsync(a); };
         endButton.Click += (_, _) => EndSelected();
@@ -680,9 +680,10 @@ public sealed class MainForm : Form
     }
 
     /// <summary>Your own Roblox login; not tracked, so MeloBlox never ends it.</summary>
-    internal void OpenMyRoblox()
+    internal async Task OpenMyRobloxAsync()
     {
-        try { Launcher.LaunchMyRoblox(); UpdateStatus("Opened your own Roblox"); }
+        try { await Launcher.LaunchMyRobloxAsync(Api); UpdateStatus("Opened your own Roblox"); }
+        catch (UpdateWouldCloseWindowsException e) { UpdateStatus(ErrorNote(e)); }
         catch (FileNotFoundException) { UpdateStatus(NoRoblox); }
         catch (Exception) { UpdateStatus("Couldn't start Roblox."); }
     }
@@ -885,6 +886,7 @@ public sealed class MainForm : Form
 
     static string ErrorNote(Exception ex) => ex switch
     {
+        UpdateWouldCloseWindowsException => "Roblox has an update, and installing it closes every open Roblox window. Close them all (also in the tray), then launch this one first.",
         RateLimitedException => "Roblox is rate-limiting; wait a few seconds and try again",
         ChallengeRequiredException => "Roblox wants this account to confirm it's human. Click Add account, sign in to it again and finish the check, then launch.",
         RobloxRefusedException r => $"Roblox refused the launch (error {r.Status}{(r.Reason != null ? ": " + r.Reason : "")}).",
@@ -962,10 +964,12 @@ public sealed class MainForm : Form
                 return;
             }
             string ticket;
+            PlayerVersion? player;
             try
             {
                 var cookie = Store.Unprotect(account.ProtectedCookie);
                 if (target.ShareCode != null) target = await Api.ResolveShareAsync(target.ShareCode, cookie);
+                player = await Api.GetPlayerVersionAsync(cookie);
                 ticket = await Api.GetAuthTicketAsync(cookie);
                 var ri = Data.Accounts.FindIndex(x => x.UserId == account.UserId);
                 if (ri >= 0 && Data.Accounts[ri].NeedsRelogin) { Data.Accounts[ri] = Data.Accounts[ri] with { NeedsRelogin = false }; Save(); RefreshAccountRows(); }
@@ -985,7 +989,7 @@ public sealed class MainForm : Form
             var uri = Launcher.BuildUri(ticket, target, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), TrackerIdFor(account.UserId));
             var before = InstanceTracker.RobloxPids();
             var launchedAt = DateTime.Now;
-            using var launched = Launcher.Launch(uri);
+            using var launched = Launcher.Launch(uri, player);
             lastLaunchUtc = DateTime.UtcNow;
             lastTargets[account.UserId] = target; // for Rejoin
             launchGate.Release(); released = true; // let the next queued launch start its wait

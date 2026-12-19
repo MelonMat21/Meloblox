@@ -6,6 +6,9 @@ public record LaunchTarget(long PlaceId, string? JobId = null, string? LinkCode 
 /// of this account, like a real browser's (0 = not made yet; older data files have none).</summary>
 public record Account(long UserId, string Username, string DisplayName, string ProtectedCookie, bool NeedsRelogin = false, long BrowserTrackerId = 0);
 
+/// <summary>The Roblox version an account belongs to. Roblox gives accounts different update channels ("" = the normal one), each with its own version.</summary>
+public record PlayerVersion(string Channel, string Version);
+
 public record Favorite(long PlaceId, string Name);
 
 public class AppData

@@ -15,7 +15,8 @@ static class Program
         {
             if (!myRoblox) { MessageBox.Show("MeloBlox is already open.", "MeloBlox"); return; }
             // MeloBlox is open and holds Roblox's lock: just start your Roblox
-            try { Launcher.LaunchMyRoblox(); }
+            try { Launcher.LaunchMyRobloxAsync(new RobloxApi()).GetAwaiter().GetResult(); }
+            catch (UpdateWouldCloseWindowsException) { MessageBox.Show("Roblox has an update, and installing it closes every open Roblox window. Close them all first (also in the tray by the clock).", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Information); }
             catch (Exception) { MessageBox.Show("Couldn't start Roblox. Is it installed?", "MeloBlox", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             return;
         }
@@ -36,7 +37,7 @@ static class Program
             readOnly = true;
         }
         var form = new MainForm(store, data, readOnly, singleton);
-        if (myRoblox) form.Shown += (_, _) => form.OpenMyRoblox();
+        if (myRoblox) form.Shown += async (_, _) => await form.OpenMyRobloxAsync();
         Application.Run(form);
     }
 }

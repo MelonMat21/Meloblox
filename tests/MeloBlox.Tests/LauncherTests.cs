@@ -39,6 +39,28 @@ public class LauncherTests
     }
 
     [Fact]
+    public void ChoosePlayer_UsesTheAccountsVersion_AndNeverUpdatesOverOpenWindows()
+    {
+        var root = Directory.CreateTempSubdirectory("melo-versions-").FullName;
+        try
+        {
+            string Make(string name)
+            {
+                var exe = Path.Combine(Directory.CreateDirectory(Path.Combine(root, name)).FullName, "RobloxPlayerBeta.exe");
+                File.WriteAllText(exe, "");
+                return exe;
+            }
+            var a = Make("version-a"); var b = Make("version-b"); // a is the registered one
+            Assert.Equal(b, Launcher.ChoosePlayer(a, root, new PlayerVersion("x", "version-b"), robloxOpen: true));
+            Assert.Equal(a, Launcher.ChoosePlayer(a, root, null, robloxOpen: true)); // Roblox didn't say: as before
+            var missing = new PlayerVersion("x", "version-c");
+            Assert.Equal(a, Launcher.ChoosePlayer(a, root, missing, robloxOpen: false)); // nothing to close: let Roblox install it
+            Assert.Throws<UpdateWouldCloseWindowsException>(() => Launcher.ChoosePlayer(a, root, missing, robloxOpen: true));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void WaitBeforeNext_SpacesLaunches()
     {
         var t0 = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);

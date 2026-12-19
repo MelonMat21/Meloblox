@@ -112,6 +112,34 @@ public class RobloxApi(HttpMessageHandler? handler = null)
             : throw new InvalidOperationException("No authentication ticket returned");
     }
 
+    /// <summary>The Roblox version this account belongs to, or null if Roblox didn't say.</summary>
+    public async Task<PlayerVersion?> GetPlayerVersionAsync(string cookie)
+    {
+        try
+        {
+            using var resp = await _http.SendAsync(Req(HttpMethod.Get, "https://clientsettings.roblox.com/v2/user-channel?binaryType=WindowsPlayer", cookie));
+            if (!resp.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            return await GetChannelVersionAsync(doc.RootElement.GetProperty("channelName").GetString() ?? "");
+        }
+        catch (Exception) { return null; } // launch as before; the ticket request reports real failures
+    }
+
+    public async Task<PlayerVersion?> GetChannelVersionAsync(string channel)
+    {
+        if (channel.ToLowerInvariant() is "live" or "production") channel = "";
+        if (!channel.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) return null; // it goes into an address
+        try
+        {
+            using var resp = await _http.SendAsync(Req(HttpMethod.Get, "https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer" + (channel == "" ? "" : "/channel/" + channel), null));
+            if (!resp.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var version = doc.RootElement.GetProperty("clientVersionUpload").GetString() ?? "";
+            return version.StartsWith("version-") && version[8..].All(char.IsAsciiLetterOrDigit) ? new PlayerVersion(channel, version) : null; // it goes into a path
+        }
+        catch (Exception) { return null; }
+    }
+
     public async Task<ServerPage> GetServersAsync(long placeId, string? cursor)
     {
         var url = $"https://games.roblox.com/v1/games/{placeId}/servers/Public?limit=100";

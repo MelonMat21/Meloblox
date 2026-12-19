@@ -132,4 +132,30 @@ public class RobloxApiTests
         var h = new FakeHandler(_ => Json("{}"));
         await Assert.ThrowsAsync<NotSupportedException>(() => new RobloxApi(h).ResolveShareAsync("abc", "C"));
     }
+
+    [Theory]
+    [InlineData("ztest-one2", "ztest-one2", "/v2/client-version/WindowsPlayer/channel/ztest-one2")]
+    [InlineData("LIVE", "", "/v2/client-version/WindowsPlayer")]
+    public async Task GetPlayerVersion_AsksForTheAccountsOwnChannel(string answered, string channel, string path)
+    {
+        var h = new FakeHandler(_ => Json($$"""{"channelName":"{{answered}}"}"""), _ => Json("""{"clientVersionUpload":"version-88bf8e"}"""));
+        Assert.Equal(new PlayerVersion(channel, "version-88bf8e"), await new RobloxApi(h).GetPlayerVersionAsync("COOKIE"));
+        Assert.Contains(".ROBLOSECURITY=COOKIE", h.Requests[0].Headers.GetValues("Cookie").Single());
+        Assert.Equal(path, h.Requests[1].RequestUri!.AbsolutePath);
+        Assert.False(h.Requests[1].Headers.Contains("Cookie"));
+    }
+
+    [Theory]
+    [InlineData("a/../b", "version-88bf8e")]
+    [InlineData("ok", "version-..\\\\..\\\\x")]
+    [InlineData("ok", "")]
+    public async Task GetPlayerVersion_RefusesOddAnswers(string channel, string version)
+    {
+        var h = new FakeHandler(_ => Json($$"""{"channelName":"{{channel}}"}"""), _ => Json($$"""{"clientVersionUpload":"{{version}}"}"""));
+        Assert.Null(await new RobloxApi(h).GetPlayerVersionAsync("COOKIE"));
+    }
+
+    [Fact]
+    public async Task GetPlayerVersion_WhenRobloxFails_IsNull() =>
+        Assert.Null(await new RobloxApi(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError))).GetPlayerVersionAsync("COOKIE"));
 }
