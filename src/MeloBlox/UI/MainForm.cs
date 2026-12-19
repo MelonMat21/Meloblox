@@ -1045,7 +1045,6 @@ public sealed class MainForm : Form
         return Data.Accounts[i].BrowserTrackerId;
     }
 
-    readonly Dictionary<long, PlayerVersion> players = new(); // last known versions: without one, the wrong version could start and Roblox's installer closes every window
     readonly Dictionary<long, DateTime> refusedAtUtc = new(); // accounts whose window Roblox closed right away
 
     internal async Task LaunchAsync(Account account, LaunchTarget target, Action<string>? report = null)
@@ -1107,8 +1106,7 @@ public sealed class MainForm : Form
             {
                 var cookie = Store.Unprotect(account.ProtectedCookie);
                 if (target.ShareCode != null) target = await Api.ResolveShareAsync(target.ShareCode, cookie);
-                player = await Api.GetPlayerVersionAsync(cookie) ?? players.GetValueOrDefault(account.UserId);
-                if (player != null) players[account.UserId] = player;
+                player = await Api.GetPlayerVersionAsync(cookie);
                 ticket = await Api.GetAuthTicketAsync(cookie);
                 var ri = Data.Accounts.FindIndex(x => x.UserId == account.UserId);
                 if (ri >= 0 && Data.Accounts[ri].NeedsRelogin) { Data.Accounts[ri] = Data.Accounts[ri] with { NeedsRelogin = false }; Save(); RefreshAccountRows(); }

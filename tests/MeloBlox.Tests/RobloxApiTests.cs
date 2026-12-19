@@ -146,13 +146,34 @@ public class RobloxApiTests
     }
 
     [Theory]
-    [InlineData("a/../b", "version-88bf8e")]
     [InlineData("ok", "version-..\\\\..\\\\x")]
     [InlineData("ok", "")]
     public async Task GetPlayerVersion_RefusesOddAnswers(string channel, string version)
     {
         var h = new FakeHandler(_ => Json($$"""{"channelName":"{{channel}}"}"""), _ => Json($$"""{"clientVersionUpload":"{{version}}"}"""));
         Assert.Null(await new RobloxApi(h).GetPlayerVersionAsync("COOKIE"));
+    }
+
+    [Fact]
+    public async Task GetPlayerVersion_NeverAsksForAnOddChannel()
+    {
+        var h = new FakeHandler(_ => Json("""{"channelName":"a/../b"}"""), _ => Json("""{"clientVersionUpload":"version-1a"}"""));
+        Assert.Equal(new PlayerVersion("", "version-1a"), await new RobloxApi(h).GetPlayerVersionAsync("COOKIE"));
+        Assert.Equal(2, h.Requests.Count);
+        Assert.Equal("/v2/client-version/WindowsPlayer", h.Requests[1].RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task GetPlayerVersion_WhenTheAccountsChannelIsUnknown_IsTheNormalVersion_WithItsOwnChannel()
+    {
+        HttpResponseMessage Fail() => new(HttpStatusCode.InternalServerError);
+        HttpResponseMessage Answer(HttpRequestMessage r, string broken) => r.RequestUri!.AbsolutePath.Contains(broken) ? Fail()
+            : r.RequestUri.AbsolutePath.EndsWith("user-channel") ? Json("""{"channelName":"zsome"}""") : Json("""{"clientVersionUpload":"version-1a"}""");
+        foreach (var broken in new[] { "user-channel", "/channel/zsome" })
+        {
+            var h = new FakeHandler(Enumerable.Repeat((Func<HttpRequestMessage, HttpResponseMessage>)(r => Answer(r, broken)), 4).ToArray());
+            Assert.Equal(new PlayerVersion("", "version-1a"), await new RobloxApi(h).GetPlayerVersionAsync("COOKIE"));
+        }
     }
 
     [Fact]

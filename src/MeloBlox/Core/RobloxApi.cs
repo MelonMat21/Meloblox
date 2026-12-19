@@ -112,17 +112,22 @@ public class RobloxApi(HttpMessageHandler? handler = null)
             : throw new InvalidOperationException("No authentication ticket returned");
     }
 
-    /// <summary>The Roblox version this account belongs to, or null if Roblox didn't say.</summary>
+    /// <summary>The Roblox version this account belongs to. If Roblox doesn't say, the normal one: any version works as long as its own channel
+    /// is set with it; a leftover channel makes Roblox's installer close every window. Null only when that can't be had either.</summary>
     public async Task<PlayerVersion?> GetPlayerVersionAsync(string cookie)
     {
+        var channel = "";
         try
         {
             using var resp = await _http.SendAsync(Req(HttpMethod.Get, "https://clientsettings.roblox.com/v2/user-channel?binaryType=WindowsPlayer", cookie));
-            if (!resp.IsSuccessStatusCode) return null;
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-            return await GetChannelVersionAsync(doc.RootElement.GetProperty("channelName").GetString() ?? "");
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                channel = doc.RootElement.GetProperty("channelName").GetString() ?? "";
+            }
         }
-        catch (Exception) { return null; } // launch as before; the ticket request reports real failures
+        catch (Exception) { } // the normal one, then; the ticket request reports real failures
+        return await GetChannelVersionAsync(channel) ?? await GetChannelVersionAsync("");
     }
 
     public async Task<PlayerVersion?> GetChannelVersionAsync(string channel)

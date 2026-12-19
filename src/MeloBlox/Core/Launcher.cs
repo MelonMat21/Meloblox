@@ -74,11 +74,12 @@ public static class Launcher
     }
 
     /// <summary>The account's own version. With another one, or another account's channel, Roblox runs its installer, which closes every open
-    /// Roblox window: so if it isn't installed, only go on (and let Roblox install it) when nothing is open.</summary>
+    /// Roblox window: so if it isn't installed, or Roblox didn't say which it is, only go on (and let Roblox install it) when nothing is open.</summary>
     public static string? ChoosePlayer(string? registered, string versionsDir, PlayerVersion? player, bool robloxOpen)
     {
         var any = FindPlayer(registered, versionsDir);
-        if (player == null || any == null) return any;
+        if (any == null) return null;
+        if (player == null) return robloxOpen ? throw new HttpRequestException("Roblox didn't say which version to start") : any;
         var own = Path.Combine(versionsDir, player.Version, "RobloxPlayerBeta.exe");
         if (File.Exists(own)) return own;
         return robloxOpen ? throw new UpdateWouldCloseWindowsException() : any;

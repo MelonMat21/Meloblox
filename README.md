@@ -245,7 +245,7 @@ Good to know:
 Roblox was already running when MeloBlox started, so Roblox allows one window and each new one would close the last. MeloBlox won't launch in that state. Close **all** Roblox windows (check the taskbar tray and Task Manager for *RobloxPlayerBeta*). MeloBlox switches to **Multi-launch on** by itself within a second.
 
 **All Roblox windows close at once / "Installer encountered a critical error"**
-Roblox gives some accounts a different version of its app. Starting an account with the wrong version makes Roblox run its installer, which closes every open window. The error appears when two installers run at once. MeloBlox starts each account with its own version to prevent this. Opening Roblox from the website or the Start menu can still trigger it, so use MeloBlox instead.
+Roblox gives some accounts a different version of its app. Starting an account with the wrong version makes Roblox run its installer, which closes every open window. The error appears when two installers run at once. MeloBlox starts each account with its own version to prevent this, and doesn't launch while other windows are open if it can't find out which version to use. Opening Roblox from the website or the Start menu can still trigger it, so use MeloBlox instead.
 
 **"Roblox has an update, and installing it closes every open Roblox window"**
 That account needs a version that isn't installed yet. When you're ready, close all Roblox windows (also in the tray), launch that account first and let it update, then launch the others.

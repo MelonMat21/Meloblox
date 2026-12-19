@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/Launcher.cs": {
-    "mtime": 1797675747.929165,
-    "seen": 1797675757.2390373,
-    "ast_hash": "bdfed30204755b9901c59630f00a132a",
+    "mtime": 1797703033.41999,
+    "seen": 1797703140.1210423,
+    "ast_hash": "beaef206179bd05c0cd22a9ec29b3ece",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/LinkParser.cs": {
@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/RobloxApi.cs": {
-    "mtime": 1797675719.1203058,
-    "seen": 1797675757.2390413,
-    "ast_hash": "4dca1fc0481dd21b82cf3d0c8a2bf2bf",
+    "mtime": 1797703033.4164667,
+    "seen": 1797703140.1210647,
+    "ast_hash": "1316208e68644d1d35b01e718a8064d3",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/SingletonLock.cs": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/UI/MainForm.cs": {
-    "mtime": 1797702862.389158,
-    "seen": 1797702898.0653527,
-    "ast_hash": "eea7d6c47ccb93f172dc091dc7ce45b5",
+    "mtime": 1797703033.4269998,
+    "seen": 1797703140.1210957,
+    "ast_hash": "4935ce3d3a01af0bb84eb9f87b89f750",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/InstanceTrackerTests.cs": {
@@ -78,9 +78,9 @@
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/LauncherTests.cs": {
-    "mtime": 1797675747.9301634,
-    "seen": 1797675757.239055,
-    "ast_hash": "62e3374c3ad82a9ccb944248f32a9c40",
+    "mtime": 1797703033.4295177,
+    "seen": 1797703140.121153,
+    "ast_hash": "4e71e7920dfaa2104cd4fb274db49d49",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/LinkParserTests.cs": {
@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/RobloxApiTests.cs": {
-    "mtime": 1797675719.1233046,
-    "seen": 1797675757.2390578,
-    "ast_hash": "d955b98f11cea9168ffed2e387379777",
+    "mtime": 1797703083.4148688,
+    "seen": 1797703140.1211593,
+    "ast_hash": "e73bc39af30a74ff557ea7bf06225181",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/StoreTests.cs": {
@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797702862.4394011,
-    "seen": 1797702898.0653706,
-    "ast_hash": "ea9055a8819060aa33bf775070bea75e",
+    "mtime": 1797703033.443135,
+    "seen": 1797703140.121167,
+    "ast_hash": "ca0e741a309f68b66ac59b128832dd58",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/WindowHider.cs": {
