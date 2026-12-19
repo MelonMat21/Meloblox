@@ -89,7 +89,7 @@ public sealed class DiscordWebhook(string link, ulong statusMessage = 0, HttpMes
         return false;
     }
 
-    static string Cut(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+    internal static string Cut(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
     static long Unix(DateTime utc) => new DateTimeOffset(utc).ToUnixTimeSeconds();
     public void Dispose() => http.Dispose();
 }

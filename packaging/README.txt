@@ -37,9 +37,10 @@ Hide the windows
 
 Discord alerts (optional)
 - In Discord, make a private text channel, then: channel settings > Integrations > Webhooks >
-  New Webhook > Copy Webhook URL. In MeloBlox, click Discord and paste it.
+  New Webhook > Copy Webhook URL. In MeloBlox, click Discord > Connect alerts and paste it.
 - You get a message when an account needs you, and one message that shows every account's status.
 - Keep that link secret: anyone who has it can post in your channel.
+- To check, rejoin or end accounts from Discord, connect your own bot. Steps: github.com/MelonMat21/Meloblox
 
 If something goes wrong
 - "Verification needed": complete it yourself in the Roblox window. The next account waits until you do.

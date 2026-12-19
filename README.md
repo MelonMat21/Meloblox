@@ -7,6 +7,7 @@ Run several Roblox accounts at the same time, each in its own window, from one s
 - See every running window with its live status, game, CPU, memory and running time
 - **Hide** the Roblox windows and get a Windows notification when one disconnects or needs a verification
 - Optional **Discord** alerts, plus one message that shows every account's status and running time
+- Optional **Discord bot** to check, rejoin or end accounts from your phone
 - Fix a disconnected or wrong account by double-clicking it
 - Optional **Low CPU** and **Anti-AFK**
 - Remembers your settings, and finds its open windows again after a restart
@@ -198,17 +199,42 @@ To set it up:
 
 1. In Discord, make a **private** text channel. Anyone in it can see your account names.
 2. Open the channel's settings, then **Integrations > Webhooks > New Webhook > Copy Webhook URL**.
-3. In MeloBlox, click **Discord**, paste the link and click **OK**. A test message appears in the channel.
+3. In MeloBlox, click **Discord > Connect alerts**, paste the link and click **OK**. A test message appears in the channel.
 4. For alerts on your phone, set that channel's notifications to **All Messages**. Pin the status message so it's easy to find.
 
-Click **Discord ✓** to disconnect.
+Click **Discord ✓ > Disconnect alerts** to stop.
 
 Good to know:
 
 - **Keep the webhook link secret.** Anyone who has it can post in your channel. If it leaks, delete the webhook in Discord.
 - Your PC must be on with MeloBlox open. If the status message says it was updated more than a few minutes ago, one of them has stopped.
 - Closing a window with **End Roblox** or **Rejoin** sends no alert. Closing it with its own **X** does, because MeloBlox can't tell that from a crash.
-- It only sends messages. You can't rejoin or complete a verification from Discord.
+- The webhook only sends messages. To rejoin from Discord, add the bot below.
+
+### Discord bot: status and rejoin from your phone
+
+| Command | What it does |
+|---|---|
+| `/status` | Shows every account's status, game and running time. |
+| `/rejoin` | Restarts every account that was disconnected, joined as the wrong account, or whose window closed by itself. |
+| `/rejoin account` | Restarts that account, even if it's running. |
+| `/end account` | Closes that account's window, or takes it out of the launch queue. |
+
+To set it up:
+
+1. Go to [discord.com/developers/applications](https://discord.com/developers/applications), click **New Application** and give it a name.
+2. Open **Bot**, click **Reset Token** and copy the token.
+3. In MeloBlox, click **Discord > Connect bot**, paste the token and click **OK**.
+4. Click **Yes** when MeloBlox offers to open Discord's page, and add the bot to your server.
+5. Type `/status` in your server. If the command isn't there yet, restart Discord.
+
+Good to know:
+
+- **It only obeys you:** the Discord account that created the bot. Only you see its answers.
+- **Keep the token secret.** Anyone who has it controls the bot. If it leaks, click **Reset Token** on Discord's site.
+- Your PC must be on with MeloBlox open.
+- Rejoins use the normal launch queue. An account goes back to the last game MeloBlox saw it in, or to Roblox home if MeloBlox was restarted and doesn't know.
+- It can't complete verifications. Do those yourself at the PC.
 
 ---
 
@@ -264,7 +290,7 @@ It's already running. Check the taskbar.
 ## Privacy and safety
 
 - **Your logins stay on your PC.** They are encrypted with Windows' own protection (DPAPI) and can only be read by your Windows user on this PC. Copying the data file to another PC won't work. Add the accounts again there.
-- **MeloBlox talks only to Roblox**, and to Discord if you connect it. Discord gets your account names, status, games and running times, never your logins. No analytics, no servers of its own.
+- **MeloBlox talks only to Roblox**, and to Discord if you connect alerts or the bot. Discord gets your account names, status, games and running times, never your logins. No analytics, no servers of its own.
 - **Never share your login or `.ROBLOSECURITY` cookie** with anyone, including someone claiming to "fix" MeloBlox.
 - **Use at your own risk.** Roblox doesn't officially support running several copies at once and decides what is allowed on its platform, so it carries some risk. Some games also ban AFK play. Follow the [Roblox Terms of Use](https://en.help.roblox.com/hc/articles/115004647846). MeloBlox has no cheats, bots or ban-evasion features and won't get around Roblox's checks.
 
@@ -292,7 +318,7 @@ powershell -File packaging\publish.ps1        # build dist\MeloBlox.zip (self-co
 
 | Folder | Contents |
 |---|---|
-| `src/MeloBlox/Core` | Roblox API calls, launching, multi-launch lock, encrypted storage, Discord webhook, CPU and Anti-AFK helpers |
+| `src/MeloBlox/Core` | Roblox API calls, launching, multi-launch lock, encrypted storage, Discord alerts and bot, CPU and Anti-AFK helpers |
 | `src/MeloBlox/UI` | The main window, login window and server list |
 | `tests/MeloBlox.Tests` | Unit tests (xUnit) |
 | `packaging` | Build script and the `README.txt` that ships in the zip |

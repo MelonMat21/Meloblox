@@ -24,9 +24,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/Models.cs": {
-    "mtime": 1797675719.119331,
-    "seen": 1797675757.2390406,
-    "ast_hash": "a5e9b39d94c1ea905571946eee997b3d",
+    "mtime": 1797676094.8039255,
+    "seen": 1797676262.2186286,
+    "ast_hash": "534e6d3c8ac5ef6381927258d36431be",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/RobloxApi.cs": {
@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/UI/MainForm.cs": {
-    "mtime": 1797675719.1223056,
-    "seen": 1797675757.2390482,
-    "ast_hash": "6b0c157a6b0495a7cc66fb4aca374263",
+    "mtime": 1797676094.8295586,
+    "seen": 1797676262.2186358,
+    "ast_hash": "fe4df50171efaa383d639323aff15fa9",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/InstanceTrackerTests.cs": {
@@ -102,9 +102,9 @@
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/StoreTests.cs": {
-    "mtime": 1797674698.7613573,
-    "seen": 1797674855.0498781,
-    "ast_hash": "8c5ab6b2b9bb2afdc613bfdef754ba7d",
+    "mtime": 1797676094.8295586,
+    "seen": 1797676262.2186472,
+    "ast_hash": "eaaea5bad0ba5840c60ef1b297b31ccd",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-12-17-meloblox.md": {
@@ -156,15 +156,15 @@
     "semantic_hash": ""
   },
   "packaging/README.txt": {
-    "mtime": 1797674833.4055953,
-    "seen": 1797674855.0498831,
-    "ast_hash": "dae620e6d4ee87bf3c7a7f8cf0d897c9",
+    "mtime": 1797676227.1951609,
+    "seen": 1797676262.218652,
+    "ast_hash": "4c7f199b0c6b15a0d39421dd25930868",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797675747.9301634,
-    "seen": 1797675757.2390602,
-    "ast_hash": "09cb6b3e304b3280883cc9fe29ff973e",
+    "mtime": 1797676227.1951609,
+    "seen": 1797676262.2186491,
+    "ast_hash": "b42780e5d7c57fa9598f80d3a6258d3c",
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/WindowHider.cs": {
@@ -198,15 +198,27 @@
     "semantic_hash": ""
   },
   "src/MeloBlox/Core/DiscordWebhook.cs": {
-    "mtime": 1797674698.0180213,
-    "seen": 1797674855.0498497,
-    "ast_hash": "ed1beed67753baeac800ac63a02ed32d",
+    "mtime": 1797676094.8039255,
+    "seen": 1797676262.218623,
+    "ast_hash": "c67ef0957214bd127e91962e07a921b8",
     "semantic_hash": ""
   },
   "tests/MeloBlox.Tests/DiscordWebhookTests.cs": {
     "mtime": 1797674698.9332604,
     "seen": 1797674855.0498717,
     "ast_hash": "45a7e26e0100a59bb21cdbd51632238a",
+    "semantic_hash": ""
+  },
+  "src/MeloBlox/Core/DiscordBot.cs": {
+    "mtime": 1797676034.1337707,
+    "seen": 1797676262.2186215,
+    "ast_hash": "2ff1956667eab4d1422db3ecce262f21",
+    "semantic_hash": ""
+  },
+  "tests/MeloBlox.Tests/DiscordBotTests.cs": {
+    "mtime": 1797676227.1941297,
+    "seen": 1797676262.2186406,
+    "ast_hash": "e07c2e63a933048d71d7d61cebebcbfd",
     "semantic_hash": ""
   }
 }

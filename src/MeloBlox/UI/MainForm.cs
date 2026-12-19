@@ -49,6 +49,10 @@ public sealed class MainForm : Form
     readonly Button spotButton = new() { Text = "Set click spot", AutoSize = true };
     readonly Button discordButton = new() { Text = "Discord", AutoSize = true };
     DiscordWebhook? discord;
+    DiscordBot? bot;
+    readonly ContextMenuStrip discordMenu = new();
+    readonly ToolStripMenuItem alertsItem = new(), botItem = new();
+    readonly HashSet<long> closedByItself = new(); // what /rejoin brings back when no account is given
     PointF? afkSpot; // where Anti-AFK clicks, as a fraction of the window; null = tap Space
     readonly System.Windows.Forms.Timer afkTimer = new() { Interval = (int)AntiAfk.Interval.TotalMilliseconds };
     readonly ListView accountList = new()
@@ -128,7 +132,10 @@ public sealed class MainForm : Form
         };
         afkTimer.Tick += async (_, _) => await NudgeAllAsync();
         spotButton.Click += async (_, _) => await PickSpotAsync();
-        discordButton.Click += async (_, _) => await ConnectDiscordAsync();
+        discordMenu.Items.AddRange([alertsItem, botItem]);
+        discordButton.Click += (_, _) => discordMenu.Show(discordButton, new Point(0, discordButton.Height));
+        alertsItem.Click += async (_, _) => await ConnectDiscordAsync();
+        botItem.Click += async (_, _) => await ConnectBotAsync();
         FormClosed += (_, _) => afkTimer.Dispose();
         foreach (var b in new[] { launchButton, serversButton, saveFavoriteButton, addButton, removeButton, rejoinButton, endButton, hideButton, hideAllButton, myRobloxButton, spotButton, discordButton })
         { b.FlatStyle = FlatStyle.Flat; b.ForeColor = Color.White; b.BackColor = Head; b.Padding = new Padding(6, 2, 6, 2); b.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#444444"); }
@@ -146,7 +153,7 @@ public sealed class MainForm : Form
         tips.SetToolTip(myRobloxButton, "Open Roblox with your own login, separate from the accounts here.");
         tips.SetToolTip(lowCpuBox, "Run these Roblox windows at lower priority, 2 CPU cores each. The window you're using always runs at full speed.");
         tips.SetToolTip(spotButton, "Choose a spot for Anti-AFK to click instead of tapping Space. Pick a harmless spot, not a buy or summon button.");
-        tips.SetToolTip(discordButton, "Get a Discord message when an account needs you, plus one message that shows every account's status and running time. ✓ = connected; click again to disconnect.");
+        tips.SetToolTip(discordButton, "Get a Discord message when an account needs you, plus one message that shows every account's status and running time. With a bot you can also use /status, /rejoin and /end from Discord. ✓ = connected.");
         tips.SetToolTip(antiAfkBox, "Every 10 minutes, tap Space (or click your chosen spot) in each window so games don't kick you for being idle. Waits for a 5-second pause in your typing and mouse use (1 second if it's running late) and never touches the window you have in front.");
         linkBox.BackColor = Head; linkBox.ForeColor = Color.White;
 
@@ -229,7 +236,7 @@ public sealed class MainForm : Form
         accountList.Groups.AddRange([gRun, gNot]);
         refreshTimer.Tick += (_, _) => RefreshLive();
         refreshTimer.Start();
-        FormClosed += (_, _) => { refreshTimer.Dispose(); discord?.Dispose(); };
+        FormClosed += (_, _) => { refreshTimer.Dispose(); discord?.Dispose(); bot?.Dispose(); };
 
         UpdateEnabled();
         RefreshAccountRows();
@@ -237,6 +244,11 @@ public sealed class MainForm : Form
         if (Data.ProtectedDiscord is { } saved)
         {
             try { discord = new DiscordWebhook(Store.Unprotect(saved), Data.DiscordMessage); }
+            catch (Exception) { } // saved by another Windows user or PC: connect again
+        }
+        if (Data.ProtectedBot is { } savedBot)
+        {
+            try { StartBot(NewBot(Store.Unprotect(savedBot))); }
             catch (Exception) { } // saved by another Windows user or PC: connect again
         }
         ShowDiscordState();
@@ -411,7 +423,7 @@ public sealed class MainForm : Form
         if (tracked.TryGetValue(t.UserId, out var old)) cpuSamples.Remove(old.Pid);
         tracked[t.UserId] = t;
         logs[t.UserId] = log ?? new WindowLog(t.StartedUtc, InstanceTracker.LogsDir, t.Pid);
-        wrongAccount.Remove(t.UserId);
+        wrongAccount.Remove(t.UserId); closedByItself.Remove(t.UserId);
         RememberWindows();
         RefreshLive();
     }
@@ -462,10 +474,15 @@ public sealed class MainForm : Form
         }
         else if (log is not { State: not Core.WindowState.Starting } // it got as far as home or a game: you closed it
             && DateTime.UtcNow - t.StartedUtc < TimeSpan.FromSeconds(30)) handedOff[t.UserId] = (t.StartedUtc, t.GameName);
-        else TellDiscord(t.UserId, WindowClosed); // End Roblox and Rejoin don't come through here
+        else ClosedByItself(t.UserId); // End Roblox and Rejoin don't come through here
     }
 
-    const string WindowClosed = "Its Roblox window closed. Launch it again in MeloBlox.";
+    void ClosedByItself(long userId)
+    {
+        closedByItself.Add(userId);
+        TellDiscord(userId, "Its Roblox window closed. " + (bot == null ? "Launch it again in MeloBlox." : "Use /rejoin, or launch it again in MeloBlox."));
+    }
+
     void TellDiscord(long userId, string what) => discord?.Alert($"⚠ {DiscordWebhook.Plain(NameOf(userId))}: {what}", DateTime.UtcNow);
 
     string NameOf(long userId) => Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "An account";
@@ -492,7 +509,7 @@ public sealed class MainForm : Form
                 {
                     handedOff.Remove(userId);
                     UpdateStatus($"{NameOf(userId)}'s Roblox window closed or never opened. Launch it again.");
-                    TellDiscord(userId, WindowClosed);
+                    ClosedByItself(userId);
                 }
             }
         }
@@ -511,7 +528,7 @@ public sealed class MainForm : Form
     // Only tells you: the check itself is yours to do, and no window opens by itself
     void Alert(long userId, string what)
     {
-        TellDiscord(userId, $"{what}. " + (NeedsRejoin(userId) ? "Double-click it in MeloBlox to rejoin." : "Complete it yourself in its Roblox window."));
+        TellDiscord(userId, $"{what}. " + (NeedsRejoin(userId) ? bot == null ? "Double-click it in MeloBlox to rejoin." : "Use /rejoin, or double-click it in MeloBlox." : "Complete it yourself in its Roblox window."));
         if (tracked.TryGetValue(userId, out var t) && t.Pid == AntiAfk.ForegroundPid()) return; // you're looking at it
         notifyUser = userId;
         notify.Visible = true;
@@ -534,12 +551,88 @@ public sealed class MainForm : Form
         if (d.Gone)
         {
             DisconnectDiscord();
-            UpdateStatus("Discord no longer accepts that webhook link, so alerts are off. Click Discord to set it up again");
+            UpdateStatus("Discord no longer accepts that webhook link, so alerts are off. Click Discord > Connect alerts to set them up again");
         }
         else if (Data.DiscordMessage != d.StatusMessage) { Data.DiscordMessage = d.StatusMessage; Save(tell: false); }
     }
 
-    void ShowDiscordState() => discordButton.Text = discord == null ? "Discord" : "Discord ✓";
+    void ShowDiscordState()
+    {
+        discordButton.Text = discord == null && bot == null ? "Discord" : "Discord ✓";
+        alertsItem.Text = discord == null ? "Connect alerts (webhook)…" : "Disconnect alerts";
+        botItem.Text = bot == null ? "Connect bot (/status, /rejoin, /end)…" : "Disconnect bot";
+    }
+
+    DiscordBot NewBot(string token) => new(token, RunBotCommand, () => Data.Accounts.Select(a => ($"{a.DisplayName} (@{a.Username})", a.UserId.ToString())));
+
+    async void StartBot(DiscordBot b)
+    {
+        bot = b;
+        await b.RunAsync();
+        if (b != bot || IsDisposed || !b.Refused) return;
+        DisconnectBot();
+        UpdateStatus("Discord no longer accepts the bot's token, so the bot is off. Click Discord > Connect bot to set it up again");
+    }
+
+    void DisconnectBot()
+    {
+        bot?.Dispose(); bot = null;
+        Data.ProtectedBot = null; Save(tell: false);
+        ShowDiscordState();
+    }
+
+    async Task ConnectBotAsync()
+    {
+        if (bot != null)
+        {
+            if (MessageBox.Show(this, "Disconnect the Discord bot?", "Disconnect bot", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) { DisconnectBot(); UpdateStatus("Discord bot disconnected"); }
+            return;
+        }
+        if (Prompt("Paste your Discord bot's token", "", secret: true) is not { } text) return;
+        if (DiscordBot.ParseToken(text) is not { } token) { UpdateStatus("Not a bot token. In Discord's developer site: your app > Bot > Reset Token > Copy"); return; }
+        discordButton.Enabled = false;
+        try
+        {
+            var b = NewBot(token);
+            UpdateStatus("Connecting the Discord bot…");
+            if (!await b.PrepareAsync() || IsDisposed)
+            {
+                b.Dispose();
+                if (!IsDisposed) UpdateStatus(b.Refused ? "Discord doesn't accept that bot token. Reset it on the developer site and copy it again" : "Couldn't reach Discord. Check your connection and try again");
+                return;
+            }
+            Data.ProtectedBot = Store.Protect(token);
+            var saved = Save();
+            StartBot(b);
+            ShowDiscordState();
+            UpdateStatus(saved ? "Discord bot connected. Try /status in your server" : "Discord bot connected until you close MeloBlox");
+            if (MessageBox.Show(this, "The bot is connected. Open Discord's page to add it to your server? (Not needed if it's already there.)", "Discord bot", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                Process.Start(new ProcessStartInfo(b.InviteLink) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception) { UpdateStatus("Couldn't open the browser. Add the bot from Discord's developer site: your app > Installation"); }
+        finally { discordButton.Enabled = true; }
+    }
+
+    /// <summary>A command from Discord; only the bot's owner gets here. Never opens a dialog: nobody may be at the PC to close it.</summary>
+    string RunBotCommand(string command, string? account, Action<string> later)
+    {
+        if (command == "status") return DiscordStatus();
+        List<Account> chosen;
+        if (string.IsNullOrWhiteSpace(account) && command == "rejoin")
+        {
+            chosen = Data.Accounts.Where(a => NeedsRejoin(a.UserId) || closedByItself.Contains(a.UserId)).ToList();
+            if (chosen.Count == 0) return "No account needs a rejoin. To restart one anyway, pick it in the command.";
+        }
+        else
+        {
+            chosen = Data.Accounts.Where(a => a.UserId.ToString() == account || a.Username.Equals(account, StringComparison.OrdinalIgnoreCase)).Take(1).ToList();
+            if (chosen.Count == 0) return "No account called that. Pick one from the list that appears while you type.";
+        }
+        if (command == "end") return EndAccount(chosen[0]);
+        if (command != "rejoin") return "MeloBlox doesn't know that command.";
+        foreach (var a in chosen) _ = RejoinAsync(a, text => later($"{DiscordWebhook.Plain(a.DisplayName)}: {text}"));
+        return $"Rejoining {string.Join(", ", chosen.Select(a => DiscordWebhook.Plain(a.DisplayName)))}. Accounts start one at a time.";
+    }
 
     void DisconnectDiscord()
     {
@@ -642,7 +735,8 @@ public sealed class MainForm : Form
 
     /// <summary>After a join error, Roblox's Retry uses the PC's shared saved login (often another account).
     /// Rejoin closes this account's window and relaunches it with its own fresh login into the same game.</summary>
-    async Task RejoinAsync(Account a)
+    /// <param name="report">Gets the outcome when Discord asked for it.</param>
+    async Task RejoinAsync(Account a, Action<string>? report = null)
     {
         if (tracked.TryGetValue(a.UserId, out var t))
         {
@@ -662,11 +756,12 @@ public sealed class MainForm : Form
             {
                 if (!tracked.ContainsKey(a.UserId)) Track(t);
                 UpdateStatus($"{a.DisplayName}'s old window didn't close. Close it yourself, then launch the account again.");
+                report?.Invoke("its old window didn't close, so it wasn't started again.");
                 return;
             }
             if (tracked.TryGetValue(a.UserId, out var now) && now.Pid == t.Pid) { Drop(a.UserId); RefreshLive(); }
         }
-        await LaunchAsync(a, lastTargets.GetValueOrDefault(a.UserId, Launcher.Home));
+        await LaunchAsync(a, lastTargets.GetValueOrDefault(a.UserId, Launcher.Home), report);
     }
 
     static bool StillRunning(TrackedInstance t)
@@ -766,11 +861,21 @@ public sealed class MainForm : Form
     void EndSelected()
     {
         if (SelectedAccount is not { } a) return;
-        if (queued.TryGetValue(a.UserId, out var waiting)) { waiting.Cancel(); return; }
-        if (!tracked.TryGetValue(a.UserId, out var t)) return;
-        if (MessageBox.Show(this, $"End Roblox for {a.DisplayName}?", "End Roblox", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        var waiting = queued.ContainsKey(a.UserId);
+        TrackedInstance? t = null;
+        if (!waiting && !tracked.TryGetValue(a.UserId, out t)) return;
+        if (!waiting && MessageBox.Show(this, $"End Roblox for {a.DisplayName}?", "End Roblox", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         // the dialog pumped messages: the entry may have changed meanwhile
-        if (!tracked.TryGetValue(a.UserId, out var cur) || cur.Pid != t.Pid) return;
+        if (t != null && (!tracked.TryGetValue(a.UserId, out var cur) || cur.Pid != t.Pid)) return;
+        EndAccount(a);
+    }
+
+    /// <summary>Closes the account's window, or cancels its launch. Returns what it did.</summary>
+    string EndAccount(Account a)
+    {
+        closedByItself.Remove(a.UserId);
+        if (queued.TryGetValue(a.UserId, out var waiting)) { waiting.Cancel(); return $"{DiscordWebhook.Plain(a.DisplayName)}'s launch was cancelled."; }
+        if (!tracked.TryGetValue(a.UserId, out var t)) return $"{DiscordWebhook.Plain(a.DisplayName)} isn't running.";
         try
         {
             using var p = Process.GetProcessById(t.Pid);
@@ -779,6 +884,7 @@ public sealed class MainForm : Form
         catch (Exception) { } // already exited or access denied: just drop it
         Drop(a.UserId);
         RefreshLive();
+        return $"Ended {DiscordWebhook.Plain(a.DisplayName)}.";
     }
 
     [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hWnd, string app, string? id);
@@ -912,18 +1018,20 @@ public sealed class MainForm : Form
 
     readonly Dictionary<long, DateTime> refusedAtUtc = new(); // accounts whose window Roblox closed right away
 
-    internal async Task LaunchAsync(Account account, LaunchTarget target)
+    internal async Task LaunchAsync(Account account, LaunchTarget target, Action<string>? report = null)
     {
         // quick retries of a refused account only add failed sign-ins, so hold it back for a while
         if (refusedAtUtc.TryGetValue(account.UserId, out var refused) && Launcher.CooldownLeft(refused, DateTime.UtcNow) is { } left && left > TimeSpan.Zero)
         {
             UpdateStatus($"{account.DisplayName} was refused by Roblox at sign-in. Try again in {Math.Ceiling(left.TotalMinutes)} min: retrying sooner doesn't help.");
+            report?.Invoke($"Roblox refused its sign-in. Try again in {Math.Ceiling(left.TotalMinutes)} min.");
             return;
         }
         // the same account in two windows makes games kick it ("save was updated from another server")
         if (tracked.ContainsKey(account.UserId) || IsStarting(account.UserId))
         {
             UpdateStatus($"{account.DisplayName} is already running or queued. Right-click > Rejoin to restart it.");
+            report?.Invoke("already starting or queued.");
             return;
         }
         starting.Add(account.UserId); // also blocks a duplicate while it waits in the queue
@@ -958,7 +1066,7 @@ public sealed class MainForm : Form
             if (SingletonLock.MultiLaunchSupported && !Lock.TryAcquire() && InstanceTracker.RobloxPids().Count > 0)
             {
                 note = $"{account.DisplayName} not launched: close all Roblox windows first";
-                if (seq == launchSeq) // one message, not one per queued account
+                if (report == null && seq == launchSeq) // one message, not one per queued account
                     MessageBox.Show(this, "Roblox was already open before MeloBlox, so Roblox allows only one window. Launching now would close the game that's running.\n\nClose every Roblox window (also check the tray by the clock), wait until MeloBlox says \"Multi-launch on\", then launch your accounts.",
                         "Close Roblox first", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -1025,6 +1133,7 @@ public sealed class MainForm : Form
             queued.Remove(account.UserId);
             starting.Remove(account.UserId);
             UpdateEnabled();
+            report?.Invoke(note ?? "started. Use /status to see when it's in the game.");
             if (seq == launchSeq) UpdateStatus(note); // a newer launch owns the status line
         }
     }

@@ -25,6 +25,8 @@ public class AppData
     /// <summary>The Discord webhook link, protected like a cookie: anyone who has it can post in that channel. Null = not connected.</summary>
     public string? ProtectedDiscord { get; set; }
     public ulong DiscordMessage { get; set; }
+    /// <summary>The Discord bot's token, protected like a cookie: anyone who has it controls the bot. Null = no bot.</summary>
+    public string? ProtectedBot { get; set; }
 }
 
 public record ServerInfo(string JobId, int Playing, int MaxPlayers, int? Ping);
