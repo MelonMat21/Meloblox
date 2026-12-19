@@ -191,7 +191,7 @@ Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each o
 
 MeloBlox can post to a Discord channel through a webhook:
 
-- **Alerts** when an account needs a verification, fails one, disconnects or joins as the wrong account. If your internet is down, they are sent when it's back.
+- **Alerts** when an account needs a verification, fails one, disconnects, joins as the wrong account, can't sign in or its window closes. If your internet is down, they are sent when it's back.
 - **One status message** with every account's status, game and running time. MeloBlox edits it about once a minute, without notifying you.
 
 To set it up:
@@ -207,7 +207,7 @@ Good to know:
 
 - **Keep the webhook link secret.** Anyone who has it can post in your channel. If it leaks, delete the webhook in Discord.
 - Your PC must be on with MeloBlox open. If the status message says it was updated more than a few minutes ago, one of them has stopped.
-- A window that closes completely gets no alert. It shows as **Not running** in the status message.
+- Closing a window with **End Roblox** or **Rejoin** sends no alert. Closing it with its own **X** does, because MeloBlox can't tell that from a crash.
 - It only sends messages. You can't rejoin or complete a verification from Discord.
 
 ---

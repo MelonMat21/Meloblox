@@ -447,17 +447,26 @@ public sealed class MainForm : Form
         {
             if (retried.Add(t.UserId) && Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId) is { } again)
                 _ = LaunchAsync(again, lastTargets.GetValueOrDefault(t.UserId, Launcher.Home)); // once; it waits its turn like any launch
-            else UpdateStatus($"{NameOf(t.UserId)}'s Roblox couldn't connect to Roblox's servers (network or DNS problem). Check your internet, then launch it again.");
+            else
+            {
+                UpdateStatus($"{NameOf(t.UserId)}'s Roblox couldn't connect to Roblox's servers (network or DNS problem). Check your internet, then launch it again.");
+                TellDiscord(t.UserId, "Couldn't connect to Roblox's servers. Launch it again in MeloBlox.");
+            }
         }
         else if (DateTime.UtcNow - t.StartedUtc < TimeSpan.FromMinutes(1)
             && (log is { Found: true } ? log.Refused : InstanceTracker.SignInRefused(t.StartedUtc, InstanceTracker.LogsDir)))
         {
             refusedAtUtc[t.UserId] = DateTime.UtcNow;
             UpdateStatus($"{NameOf(t.UserId)}'s Roblox was refused at sign-in (Authentication Failed). MeloBlox will hold it back for {Launcher.RefusedCooldown.TotalMinutes} min.");
+            TellDiscord(t.UserId, $"Refused at sign-in. Wait {Launcher.RefusedCooldown.TotalMinutes} min, then launch it again in MeloBlox.");
         }
         else if (log is not { State: not Core.WindowState.Starting } // it got as far as home or a game: you closed it
             && DateTime.UtcNow - t.StartedUtc < TimeSpan.FromSeconds(30)) handedOff[t.UserId] = (t.StartedUtc, t.GameName);
+        else TellDiscord(t.UserId, WindowClosed); // End Roblox and Rejoin don't come through here
     }
+
+    const string WindowClosed = "Its Roblox window closed. Launch it again in MeloBlox.";
+    void TellDiscord(long userId, string what) => discord?.Alert($"⚠ {DiscordWebhook.Plain(NameOf(userId))}: {what}", DateTime.UtcNow);
 
     string NameOf(long userId) => Data.Accounts.FirstOrDefault(a => a.UserId == userId)?.DisplayName ?? "An account";
 
@@ -483,6 +492,7 @@ public sealed class MainForm : Form
                 {
                     handedOff.Remove(userId);
                     UpdateStatus($"{NameOf(userId)}'s Roblox window closed or never opened. Launch it again.");
+                    TellDiscord(userId, WindowClosed);
                 }
             }
         }
@@ -501,7 +511,7 @@ public sealed class MainForm : Form
     // Only tells you: the check itself is yours to do, and no window opens by itself
     void Alert(long userId, string what)
     {
-        discord?.Alert($"⚠ {DiscordWebhook.Plain(NameOf(userId))}: {what}. " + (NeedsRejoin(userId) ? "Double-click it in MeloBlox to rejoin." : "Complete it yourself in its Roblox window."), DateTime.UtcNow);
+        TellDiscord(userId, $"{what}. " + (NeedsRejoin(userId) ? "Double-click it in MeloBlox to rejoin." : "Complete it yourself in its Roblox window."));
         if (tracked.TryGetValue(userId, out var t) && t.Pid == AntiAfk.ForegroundPid()) return; // you're looking at it
         notifyUser = userId;
         notify.Visible = true;
