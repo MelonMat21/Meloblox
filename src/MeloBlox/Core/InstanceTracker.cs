@@ -13,6 +13,8 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0, 
 {
     static readonly Regex Join = new(@"game_join_loadtime: placeid:(\d+),.*userid:(\d+)", RegexOptions.Compiled);
     static readonly Regex Kicked = new(@"setting replicator disconnect reason to (\d+)", RegexOptions.Compiled);
+    // the join line above comes before the connection is made, so a server that never answers looks like "in game" without this
+    static readonly Regex NoServer = new(@"Failed to connect to server .*Disconnect code: (\d+)", RegexOptions.Compiled);
     string? path;
     Task<string?>? finding;
     long pos;
@@ -24,6 +26,9 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0, 
     public WindowState State { get; private set; }
     /// <summary>Why it disconnected, in a few words.</summary>
     public string Reason { get; private set; } = "";
+    /// <summary>Disconnected because the game's server never let it in (Roblox's "Connection Failed", error 279), not kicked from a game.</summary>
+    public bool ConnectFailed => State == WindowState.Disconnected && neverIn;
+    bool neverIn;
     /// <summary>The game it's in right now, also after a teleport or a switch inside Roblox; 0 when it isn't in one.</summary>
     public long CurrentPlace => State == WindowState.InGame ? lastPlace : 0;
     long lastPlace;
@@ -82,6 +87,7 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0, 
             return (user, place);
         }
         if (Kicked.Match(line) is { Success: true } k) Disconnect(k.Groups[1].Value == "278" ? "AFK" : $"error {k.Groups[1].Value}");
+        else if (NoServer.Match(line) is { Success: true } n) Disconnect(n.Groups[1].Value, true);
         else if (line.Contains("Lost connection with reason")) Disconnect(line.Contains("another device") ? "error 276" : "connection lost");
         // a check that Roblox solves by itself is never "displayed", so only this one needs you
         else if (line.Contains("\"feature\":\"challengeDisplayed\""))
@@ -98,7 +104,7 @@ public sealed class WindowLog(DateTime startedUtc, string logsDir, int pid = 0, 
         return null;
     }
 
-    void Disconnect(string reason) { State = WindowState.Disconnected; Reason = reason; }
+    void Disconnect(string reason, bool noServer = false) { State = WindowState.Disconnected; Reason = reason; neverIn = noServer; }
 }
 
 public static class InstanceTracker

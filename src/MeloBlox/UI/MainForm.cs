@@ -80,6 +80,7 @@ public sealed class MainForm : Form
     readonly Dictionary<long, CancellationTokenSource> queued = new(); // launches still waiting their turn: these can be cancelled
     readonly HashSet<long> starting = new(); // accounts whose window we're still waiting for
     readonly Dictionary<long, (DateTime LaunchedUtc, string Game)> handedOff = new(); // launches Roblox passed to its tray copy; waiting to find that window
+    readonly Dictionary<long, DateTime> connectRetryUtc = new(); // when MeloBlox last rejoined an account by itself after a failed connection
     bool adopting, nudging, cpuDenied;
     readonly HashSet<long> retried = new(); // launched a second time by itself after a connection problem
     DateTime lastNudgeUtc;
@@ -377,7 +378,7 @@ public sealed class MainForm : Form
         Core.WindowState.InGame => "● In game",
         Core.WindowState.Verify => "⚠ Verification needed",
         Core.WindowState.VerifyFailed => "⚠ Verification failed",
-        Core.WindowState.Disconnected => $"✖ Disconnected ({log.Reason})",
+        Core.WindowState.Disconnected => $"✖ {(log.ConnectFailed ? "Connection failed" : "Disconnected")} ({log.Reason})",
         _ => UnknownState(userId), // nothing in the log yet
     } : UnknownState(userId);
 
@@ -687,7 +688,13 @@ public sealed class MainForm : Form
             var before = log.State;
             var read = log.ReadNew();
             if (log.State != Core.WindowState.Starting) retried.Remove(userId); // it got in
-            if (log.State != before && log.State is (Core.WindowState.Verify or Core.WindowState.VerifyFailed or Core.WindowState.Disconnected)) Alert(userId, StateText(userId)[2..]);
+            if (log.State != before && log.State is (Core.WindowState.Verify or Core.WindowState.VerifyFailed or Core.WindowState.Disconnected))
+            {
+                // once per half hour: every rejoin is a new sign-in, and a server that stays down needs you to look
+                var again = log.ConnectFailed && DateTime.UtcNow - connectRetryUtc.GetValueOrDefault(userId) > TimeSpan.FromMinutes(30);
+                Alert(userId, StateText(userId)[2..] + (again ? ". MeloBlox rejoins it in a minute, or do it yourself now" : ""));
+                if (again) { connectRetryUtc[userId] = DateTime.UtcNow; _ = RetryFailedJoinAsync(userId, log, TimeSpan.FromMinutes(1)); }
+            }
             if (read is not { } join) continue;
             if (lastTargets.GetValueOrDefault(userId, Launcher.Home) == Launcher.Home)
             {
@@ -770,6 +777,14 @@ public sealed class MainForm : Form
         }
         if (!IsStarting(a.UserId)) closedByItself.Add(a.UserId); // if this launch fails, the next /rejoin tries again
         await LaunchAsync(a, target, report);
+    }
+
+    // The game's server didn't answer, usually because the game is restarting its servers: give it a moment, then go back in
+    async Task RetryFailedJoinAsync(long userId, WindowLog log, TimeSpan wait)
+    {
+        await Task.Delay(wait);
+        if (IsDisposed || logs.GetValueOrDefault(userId) != log || !log.ConnectFailed) return; // you already fixed or closed it
+        if (Data.Accounts.FirstOrDefault(a => a.UserId == userId) is { } a) await RejoinAsync(a, text => TellDiscord(userId, $"Rejoining after a failed connection: {text}"));
     }
 
     static bool StillRunning(TrackedInstance t)

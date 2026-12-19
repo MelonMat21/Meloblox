@@ -94,6 +94,7 @@ Your favorites are listed on the right.
 | ⚠ **Verification failed** | The check expired or failed. | Double-click the account to rejoin |
 | ⚠ **Wrong account** | The window joined as another account. | Double-click the account to rejoin |
 | ✖ **Disconnected (AFK)** | Kicked for being idle. | Double-click the account to rejoin |
+| ✖ **Connection failed (279)** | The game's server didn't answer, often because the game is restarting its servers. | Nothing: MeloBlox rejoins it after a minute, once per half hour. If it fails again, wait a few minutes and double-click the account |
 | ✖ **Disconnected (error 276)** | The same account joined from somewhere else. | Double-click the account to rejoin |
 | ⚠ **Sign in again** | The saved login expired. | Click **Add account** and sign in to it again |
 | ● **Status unknown** | MeloBlox can't read this window's state. | Look at the window yourself |

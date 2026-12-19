@@ -45,6 +45,7 @@ Discord alerts (optional)
 If something goes wrong
 - "Verification needed": complete it yourself in the Roblox window. The next account waits until you do.
   MeloBlox can't solve or stop these checks.
+- "Connection failed (279)": the game's server didn't answer. MeloBlox rejoins once by itself after a minute.
 - "Disconnected", "Verification failed" or "Wrong account": double-click the account to rejoin.
   Don't press Roblox's Retry or Reconnect: they can sign in as another account.
 - "Sign in again" next to an account: click Add account and sign in to that account again.

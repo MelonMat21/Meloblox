@@ -117,6 +117,13 @@ public class InstanceTrackerTests
             Assert.Equal(WindowState.InGame, After(join));
             Assert.Equal(WindowState.Disconnected, After("[FLog::Network] Lost connection with reason : Disconnected from game, possibly due to game joined from another device"));
             Assert.Equal("error 276", log.Reason);
+            Assert.False(log.ConnectFailed);
+            Assert.Equal(WindowState.InGame, After(join)); // Roblox writes this before it has a connection
+            Assert.Equal(WindowState.InGame, After("[DFLog::NetworkClient] Successfully connected to server after falling back from RbxTransport to RakNet. Original connection failure reason: NoResponse: 1 (No Response)"));
+            Assert.Equal(WindowState.Disconnected, After("[DFLog::NetworkClient] Failed to connect to server after falling back from RbxTransport to RakNet. Disconnect code: 279. Original connection failure reason: NoResponse: 1 (No Response)"));
+            Assert.Equal((true, "279"), (log.ConnectFailed, log.Reason));
+            Assert.Equal(WindowState.InGame, After(join)); // Retry worked
+            Assert.False(log.ConnectFailed);
             Assert.Equal(WindowState.Home, After("[FLog::SingleSurfaceApp] returnToLuaApp: (stage:UGCGame)."));
         }
         finally { Directory.Delete(dir, true); }
