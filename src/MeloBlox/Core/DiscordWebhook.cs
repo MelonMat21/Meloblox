@@ -45,8 +45,9 @@ public sealed class DiscordWebhook(string link, ulong statusMessage = 0, HttpMes
         {
             if (alerts.Count > 0)
             {
-                var n = alerts.Count;
-                using var sent = await RequestAsync(HttpMethod.Post, link, string.Join("\n", alerts), 0);
+                var n = 1; // as many as fit in one message; the rest go with the next call
+                for (var length = alerts[0].Length; n < alerts.Count && (length += 1 + alerts[n].Length) <= MaxLength;) n++;
+                using var sent = await RequestAsync(HttpMethod.Post, link, string.Join("\n", alerts.Take(n)), 0);
                 if (!Accepted(sent, utc)) return false;
                 alerts.RemoveRange(0, n); // more may have come in meanwhile
             }

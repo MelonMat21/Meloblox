@@ -29,6 +29,7 @@ public sealed class DiscordBotTests : IDisposable
     {
         public readonly BlockingCollection<(string Method, string Path, string? Auth, JsonElement Body)> Got = new();
         public HttpStatusCode AppStatus = HttpStatusCode.OK;
+        public TaskCompletionSource? HoldFirstEdit;
         public string App = """{"id":"55","owner":{"id":"1000"},"team":null}""";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
         {
@@ -36,6 +37,7 @@ public sealed class DiscordBotTests : IDisposable
             if (path == "/applications/@me") return new(AppStatus) { Content = new StringContent(App) };
             using var doc = JsonDocument.Parse(await r.Content!.ReadAsStringAsync(ct));
             Got.Add((r.Method.Method, path, r.Headers.TryGetValues("Authorization", out var a) ? a.Single() : null, doc.RootElement.Clone()), ct);
+            if (r.Method == HttpMethod.Patch && Interlocked.Exchange(ref HoldFirstEdit, null) is { } hold) await hold.Task;
             return new(HttpStatusCode.OK) { Content = new StringContent("{}") };
         }
         public async Task<(string Method, string Path, string? Auth, JsonElement Body)> NextAsync() =>
@@ -94,10 +96,17 @@ public sealed class DiscordBotTests : IDisposable
         Assert.Equal("working\nnow", yes.Body.GetProperty("data").GetProperty("content").GetString());
         Assert.Equal(64, yes.Body.GetProperty("data").GetProperty("flags").GetInt32()); // only you see it
         Assert.Equal("rejoin 11", Assert.Single(ran));
+        var slow = rest.HoldFirstEdit = new();
         outcome!("started");
         var edit = await rest.NextAsync();
         Assert.Equal(("PATCH", "/webhooks/55/tt/messages/@original"), (edit.Method, edit.Path));
         Assert.Equal("working\nnow\nstarted", edit.Body.GetProperty("content").GetString());
+
+        outcome("second"); // while the first edit is still on its way: it must wait, or the older text could land last
+        await Task.Delay(100);
+        Assert.Empty(rest.Got);
+        slow.SetResult();
+        Assert.EndsWith("started\nsecond", (await rest.NextAsync()).Body.GetProperty("content").GetString());
 
         await SendAsync(ws, """{"op":1,"d":null}"""); // Discord asks for a heartbeat
         var beat = await ReadAsync(ws);

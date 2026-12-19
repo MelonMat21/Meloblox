@@ -2,7 +2,7 @@
   "0": "Task",
   "1": "MainForm",
   "2": "LaunchTarget",
-  "3": "MeloBlox.Core",
+  "3": "DiscordBotTests.cs",
   "4": "Store",
   "5": "Fact",
   "6": "MeloBlox.Tests.csproj",
@@ -13,6 +13,9 @@
   "11": "Guide",
   "12": "ServerListForm",
   "13": "CpuLimiter",
-  "14": "DiscordWebhook",
-  "15": "WindowState"
+  "14": "MeloBlox.Core",
+  "15": "WindowState",
+  "16": "MeloBlox.Tests",
+  "17": "LinkParserTests",
+  "18": "LinkParser.cs"
 }

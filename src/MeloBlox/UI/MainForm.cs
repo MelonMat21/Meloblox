@@ -257,7 +257,8 @@ public sealed class MainForm : Form
         if (afkSpot != null) spotButton.Text = "Clear click spot";
         lowCpuBox.Checked = Data.LowCpu;
         antiAfkBox.Checked = Data.AntiAfk;
-        UpdateStatus(tracked.Count > 0 ? $"Found {tracked.Count} Roblox window(s) from before" : Data.Accounts.Count == 0 ? "Start here: click Add account and sign in to a Roblox account" : "Select an account, then Launch (or double-click it)");
+        UpdateStatus(closedByItself.Count > 0 ? $"{closedByItself.Count} Roblox window(s) closed while MeloBlox wasn't running. Select an account and click Rejoin to go back to its last game"
+            : tracked.Count > 0 ? $"Found {tracked.Count} Roblox window(s) from before" : Data.Accounts.Count == 0 ? "Start here: click Add account and sign in to a Roblox account" : "Select an account, then Launch (or double-click it)");
     }
 
     bool fitting;
@@ -433,16 +434,17 @@ public sealed class MainForm : Form
     // After a restart (or crash) the windows MeloBlox opened are still running: follow them again
     void PickUpOpenWindows()
     {
-        foreach (var t in Data.Windows.ToList())
+        foreach (var t in Data.Windows.Where(t => Data.Accounts.Any(a => a.UserId == t.UserId)).ToList())
         {
+            if (t.Target is { } target) lastTargets[t.UserId] = target;
+            closedByItself.Add(t.UserId); // closed together with MeloBlox (PC restart, crash); Track takes it out again
             try
             {
                 using var p = Process.GetProcessById(t.Pid);
-                if (!IsSameProcess(p, t) || Data.Accounts.All(a => a.UserId != t.UserId)) continue;
+                if (!IsSameProcess(p, t)) continue;
                 cpuLimiter.PickUp(p);
             }
             catch (Exception) { continue; } // closed meanwhile
-            if (t.Target is { } target) lastTargets[t.UserId] = target;
             Track(t);
         }
         if (Data.Windows.Count != tracked.Count) RememberWindows();
@@ -455,10 +457,12 @@ public sealed class MainForm : Form
         var log = logs.GetValueOrDefault(t.UserId);
         log?.ReadNew(); // its last lines
         Drop(t.UserId);
+        closedByItself.Add(t.UserId); // whatever the reason, /rejoin brings it back; End Roblox and Rejoin don't come through here
         if (log is { NoConnection: true } && log.State == Core.WindowState.Starting)
         {
             if (retried.Add(t.UserId) && Data.Accounts.FirstOrDefault(a => a.UserId == t.UserId) is { } again)
-                _ = LaunchAsync(again, lastTargets.GetValueOrDefault(t.UserId, Launcher.Home)); // once; it waits its turn like any launch
+                _ = LaunchAsync(again, lastTargets.GetValueOrDefault(t.UserId, Launcher.Home),
+                    text => TellDiscord(t.UserId, $"Couldn't connect to Roblox's servers. Second try: {text}")); // once; it waits its turn like any launch
             else
             {
                 UpdateStatus($"{NameOf(t.UserId)}'s Roblox couldn't connect to Roblox's servers (network or DNS problem). Check your internet, then launch it again.");
@@ -474,7 +478,7 @@ public sealed class MainForm : Form
         }
         else if (log is not { State: not Core.WindowState.Starting } // it got as far as home or a game: you closed it
             && DateTime.UtcNow - t.StartedUtc < TimeSpan.FromSeconds(30)) handedOff[t.UserId] = (t.StartedUtc, t.GameName);
-        else ClosedByItself(t.UserId); // End Roblox and Rejoin don't come through here
+        else ClosedByItself(t.UserId);
     }
 
     void ClosedByItself(long userId)
@@ -688,7 +692,8 @@ public sealed class MainForm : Form
             if (lastTargets.GetValueOrDefault(userId, Launcher.Home) == Launcher.Home)
             {
                 lastTargets[userId] = new LaunchTarget(join.PlaceId); // Rejoin goes straight into the game with this account's own ticket
-                tracked[userId] = tracked[userId] with { GameName = GameLabel(join.PlaceId) };
+                tracked[userId] = tracked[userId] with { GameName = GameLabel(join.PlaceId), Target = lastTargets[userId] };
+                RememberWindows();
             }
             if (join.UserId == userId) { wrongAccount.Remove(userId); continue; }
             if (!wrongAccount.Add(userId)) continue;
@@ -738,6 +743,8 @@ public sealed class MainForm : Form
     /// <param name="report">Gets the outcome when Discord asked for it.</param>
     async Task RejoinAsync(Account a, Action<string>? report = null)
     {
+        var target = lastTargets.GetValueOrDefault(a.UserId, Launcher.Home);
+        if (logs.GetValueOrDefault(a.UserId)?.State == Core.WindowState.Disconnected) target = target with { JobId = null }; // that server may be gone: any server of the game will do
         if (tracked.TryGetValue(a.UserId, out var t))
         {
             starting.Add(a.UserId); // no second launch while the old window closes
@@ -761,7 +768,8 @@ public sealed class MainForm : Form
             }
             if (tracked.TryGetValue(a.UserId, out var now) && now.Pid == t.Pid) { Drop(a.UserId); RefreshLive(); }
         }
-        await LaunchAsync(a, lastTargets.GetValueOrDefault(a.UserId, Launcher.Home), report);
+        if (!IsStarting(a.UserId)) closedByItself.Add(a.UserId); // if this launch fails, the next /rejoin tries again
+        await LaunchAsync(a, target, report);
     }
 
     static bool StillRunning(TrackedInstance t)
@@ -873,15 +881,21 @@ public sealed class MainForm : Form
     /// <summary>Closes the account's window, or cancels its launch. Returns what it did.</summary>
     string EndAccount(Account a)
     {
+        if (queued.TryGetValue(a.UserId, out var waiting)) { closedByItself.Remove(a.UserId); waiting.Cancel(); return $"{DiscordWebhook.Plain(a.DisplayName)}'s launch was cancelled."; }
+        if (IsStarting(a.UserId)) return $"{DiscordWebhook.Plain(a.DisplayName)} is still starting. Try again in a minute.";
         closedByItself.Remove(a.UserId);
-        if (queued.TryGetValue(a.UserId, out var waiting)) { waiting.Cancel(); return $"{DiscordWebhook.Plain(a.DisplayName)}'s launch was cancelled."; }
         if (!tracked.TryGetValue(a.UserId, out var t)) return $"{DiscordWebhook.Plain(a.DisplayName)} isn't running.";
         try
         {
             using var p = Process.GetProcessById(t.Pid);
             if (IsSameProcess(p, t)) p.Kill(); // PID-reuse guard
         }
-        catch (Exception) { } // already exited or access denied: just drop it
+        catch (Exception) when (StillRunning(t)) // forgetting it would let a second window start, and Roblox kicks the first (error 276)
+        {
+            UpdateStatus($"Windows didn't let MeloBlox close {a.DisplayName}'s window. Close it yourself.");
+            return $"Windows didn't let MeloBlox close {DiscordWebhook.Plain(a.DisplayName)}'s window.";
+        }
+        catch (Exception) { } // already exited
         Drop(a.UserId);
         RefreshLive();
         return $"Ended {DiscordWebhook.Plain(a.DisplayName)}.";
@@ -1016,6 +1030,7 @@ public sealed class MainForm : Form
         return Data.Accounts[i].BrowserTrackerId;
     }
 
+    readonly Dictionary<long, PlayerVersion> players = new(); // last known versions: without one, the wrong version could start and Roblox's installer closes every window
     readonly Dictionary<long, DateTime> refusedAtUtc = new(); // accounts whose window Roblox closed right away
 
     internal async Task LaunchAsync(Account account, LaunchTarget target, Action<string>? report = null)
@@ -1077,7 +1092,8 @@ public sealed class MainForm : Form
             {
                 var cookie = Store.Unprotect(account.ProtectedCookie);
                 if (target.ShareCode != null) target = await Api.ResolveShareAsync(target.ShareCode, cookie);
-                player = await Api.GetPlayerVersionAsync(cookie);
+                player = await Api.GetPlayerVersionAsync(cookie) ?? players.GetValueOrDefault(account.UserId);
+                if (player != null) players[account.UserId] = player;
                 ticket = await Api.GetAuthTicketAsync(cookie);
                 var ri = Data.Accounts.FindIndex(x => x.UserId == account.UserId);
                 if (ri >= 0 && Data.Accounts[ri].NeedsRelogin) { Data.Accounts[ri] = Data.Accounts[ri] with { NeedsRelogin = false }; Save(); RefreshAccountRows(); }

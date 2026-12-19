@@ -72,6 +72,19 @@ public class DiscordWebhookTests
     }
 
     [Fact]
+    public async Task ManyAlerts_AreSplitOverMessages_SoNoneIsLost()
+    {
+        var web = new FakeDiscord();
+        using var d = new DiscordWebhook(Link, 77, web);
+        for (var i = 0; i < 60; i++) d.Alert($"alert-{i:00} " + new string('x', 90), T0);
+        for (var i = 0; i < 10; i++) await d.SendAsync("s", T0.AddSeconds(i));
+        var posts = web.Got.Where(g => g.Method == "POST").ToList();
+        Assert.All(posts, p => Assert.True(p.Content.Length <= 2000 && !p.Content.EndsWith('…')));
+        var all = string.Join("\n", posts.Select(p => p.Content));
+        for (var i = 0; i < 60; i++) Assert.Equal(2, all.Split($"alert-{i:00} ").Length); // each exactly once
+    }
+
+    [Fact]
     public async Task DeletedStatusMessage_IsPostedAgain_ButADeletedWebhookStops()
     {
         var web = new FakeDiscord { Answer = r => r.Method == HttpMethod.Patch ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new StringContent("""{"id":"88"}""") } };

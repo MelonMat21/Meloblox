@@ -185,7 +185,7 @@ Tick **Anti-AFK** and every 10 minutes MeloBlox briefly taps **Space** in each o
 - MeloBlox remembers Low CPU, Anti-AFK and the click spot for next time.
 - It only touches windows MeloBlox opened.
 - It never touches the window you have in front, so it can't break a "Press and hold" check there. When you leave the PC, put MeloBlox in front, or the Roblox window in front gets kicked for being idle.
-- It can't tap while the PC is asleep or locked.
+- It can't tap while the PC is asleep or locked. For long runs, keep a laptop plugged in and turn off sleep in Windows' power settings.
 - Use it sparingly. Long, constant idling across many accounts is the kind of pattern Roblox may flag.
 
 ### Discord alerts and status
@@ -216,7 +216,7 @@ Good to know:
 | Command | What it does |
 |---|---|
 | `/status` | Shows every account's status, game and running time. |
-| `/rejoin` | Restarts every account that was disconnected, joined as the wrong account, or whose window closed by itself. |
+| `/rejoin` | Restarts every account that was disconnected, joined as the wrong account, whose window closed by itself (also while MeloBlox was closed), or that failed to start again. |
 | `/rejoin account` | Restarts that account, even if it's running. |
 | `/end account` | Closes that account's window, or takes it out of the launch queue. |
 
@@ -233,7 +233,7 @@ Good to know:
 - **It only obeys you:** the Discord account that created the bot. Only you see its answers.
 - **Keep the token secret.** Anyone who has it controls the bot. If it leaks, click **Reset Token** on Discord's site.
 - Your PC must be on with MeloBlox open.
-- Rejoins use the normal launch queue. An account goes back to the last game MeloBlox saw it in, or to Roblox home if MeloBlox was restarted and doesn't know.
+- Rejoins use the normal launch queue. An account goes back to the last game MeloBlox saw it in, also after MeloBlox or the PC restarted with its window open. After a disconnect it joins any server of that game, because the old server may be gone.
 - It can't complete verifications. Do those yourself at the PC.
 
 ---

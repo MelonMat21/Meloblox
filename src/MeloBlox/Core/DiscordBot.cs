@@ -159,16 +159,18 @@ public sealed class DiscordBot(string token, Func<string, string?, Action<string
             var answer = "Only this bot's owner can use it.";
             var later = new List<string>();
             object Message() => new { content = DiscordWebhook.Cut(string.Join("\n", later.Prepend(answer)), 2000), flags = OnlyYouSeeIt, allowed_mentions = new { parse = Array.Empty<string>() } };
-            async Task EditAsync()
+            var edits = Task.CompletedTask;
+            async Task EditAsync(Task before)
             {
+                await before; // one at a time, or an older text could land last
                 try { (await RequestAsync(HttpMethod.Patch, $"/webhooks/{appId}/{i.GetProperty("token").GetString()}/messages/@original", Message())).Dispose(); }
                 catch (Exception) { } // Discord allows this for 15 minutes; /status still tells
             }
-            if (mine) answer = run(data.GetProperty("name").GetString()!, account, line => { later.Add(line); if (sent) _ = EditAsync(); });
+            if (mine) answer = run(data.GetProperty("name").GetString()!, account, line => { later.Add(line); if (sent) edits = EditAsync(edits); });
             var shown = later.Count;
             (await RequestAsync(HttpMethod.Post, callback, new { type = 4, data = Message() })).Dispose();
             sent = true;
-            if (later.Count > shown) await EditAsync();
+            if (later.Count > shown) edits = EditAsync(edits);
         }
         catch (Exception) { } // Discord shows "did not respond"
     }
